@@ -43,6 +43,7 @@ export function ChatList({ openId, onOpen, onNew }: { openId?: string; onOpen: (
                     <time dateTime={new Date(chat.updated).toISOString()} className="shrink-0 text-sm text-muted">{when(chat.updated)}</time>
                   </span>
                   <span className="block truncate text-muted">{last ? `${last.who === 'me' ? 'You: ' : ''}${last.en || last.zh}` : chat.about || 'No messages yet'}</span>
+                  {last?.zh && last.en && <span lang="zh-CN" className="block truncate text-muted">{last.zh}</span>}
                 </span>
               </button>
             </li>

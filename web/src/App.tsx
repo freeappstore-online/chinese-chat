@@ -1,16 +1,27 @@
 import { useEffect, useState } from 'react';
 import { ConfirmDialog, type SettingDefinition, Shell } from '@freeappstore/sdk/ui';
 import { ChatList } from './ChatList';
-import { ChatScreen, IconButton } from './ChatScreen';
+import { ChatScreen, type Engine, IconButton } from './ChatScreen';
 import { fas } from './fas';
 import { chatTitle, findPerson, type Person } from './model';
 import { PersonForm } from './PersonForm';
 import { ChatsProvider, useChats } from './store';
 
-const ABOUT = 'Chinese Chat helps you talk with people in Chinese. Conversations are saved only on this device. What you type, and what the microphone hears while listening is on, is sent to OpenAI with your own key. With “Translate on this device” on, translation stays on this device and only listening uses OpenAI. On-device translation is by Tencent Hy-MT3 (Apache 2.0).';
+const ABOUT = 'Chinese Chat helps you talk with people in Chinese. Conversations are saved only on this device. What you type, and what the microphone hears while listening is on, is sent to OpenAI only if you choose OpenAI in Settings, with your own key. Otherwise everything stays on this device. Speech recognition is by SenseVoice from FunAudioLLM; the better on-device translation is by Tencent Hy-MT3 (Apache 2.0).';
 
 const SETTINGS: SettingDefinition[] = [
-  { key: 'onDevice', type: 'toggle', default: false, label: 'Translate on this device', description: 'Free and private, with no key. Downloads 1.1 GB once. Needs a computer with Chrome or Edge.' },
+  {
+    key: 'engine',
+    type: 'select',
+    label: 'Translation and listening',
+    default: 'quick' satisfies Engine,
+    description: 'The free choices run on this computer in Chrome or Edge, and nothing you say leaves it. “Better” downloads 1.1 GB once and refines each phrase after a few seconds. OpenAI is paid and uses your own key.',
+    options: [
+      { value: 'quick' satisfies Engine, label: 'Free: instant' },
+      { value: 'better' satisfies Engine, label: 'Free: instant, then better' },
+      { value: 'openai' satisfies Engine, label: 'OpenAI with my own key' },
+    ],
+  },
 ];
 
 export default function App() {

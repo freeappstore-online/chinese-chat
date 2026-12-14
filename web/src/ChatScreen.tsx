@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getPreference, removePreference, setPreference } from '@freeappstore/sdk/persist';
 import { Modal, SignInPrompt, Spinner, useSetting, useToast } from '@freeappstore/sdk/ui';
 import { useAccess } from './access';
@@ -6,13 +6,20 @@ import { NeedsKeyError, type Translation, translate } from './ai';
 import { fas } from './fas';
 import { Hanzi } from './Hanzi';
 import { Icon } from './Icon';
+import { hear, useSpeechDownload } from './hear';
 import { type Listener, listen } from './listen';
 import { loadLocal, translateLocal, useLocalState } from './local';
 import { addMessage, chatTitle, draftMessage, isMandarin, type Message, type Speaker } from './model';
 import { pwa } from './pwa';
+import { quickSupported, startQuick, translateQuick, useQuickState } from './quick';
 import { canSpeak, say } from './say';
 import { DRAFTS, useChats } from './store';
 
+/** Which translator and speech recogniser to use. The free ones run on this device. */
+export type Engine = 'quick' | 'better' | 'openai';
+type Translate = (who: Speaker, text: string, before: Message[], signal?: AbortSignal) => Promise<Translation>;
+
+/** OpenAI waits for a pause in typing; the browser's translator keeps up with every key. */
 const TYPING_PAUSE_MS = 500;
 const isString = (value: unknown): value is string => typeof value === 'string';
 /** The day something was said, as a heading between messages. */
@@ -25,13 +32,30 @@ export function ChatScreen({ chatId, onNavigate }: { chatId: string; onNavigate:
   const { name, about } = chat ?? {};
   const { access, needsKey } = useAccess();
   const toast = useToast();
-  const [onDevice] = useSetting<boolean>('onDevice');
+  const [engine] = useSetting<Engine>('engine');
+  const quick = useQuickState();
   const local = useLocalState();
-  useEffect(() => { if (onDevice) loadLocal(); }, [onDevice]);
-  const canTranslate = onDevice ? local.status === 'ready' : access === 'ok';
-  const interpret = useCallback((who: Speaker, said: string, before: Message[], signal?: AbortSignal) => (
-    onDevice ? translateLocal(said, before, { name, about }, signal) : translate(who, said, before, { name, about }, signal)
-  ), [about, name, onDevice]);
+  const download = useSpeechDownload();
+  useEffect(() => { if (engine === 'better') loadLocal(); }, [engine]);
+
+  /** The translators to use, quickest first: each later one improves on the one before. */
+  const translators = useMemo<Translate[]>(() => {
+    if (engine === 'openai') return access === 'ok' ? [(who, said, before, signal) => translate(who, said, before, { name, about }, signal)] : [];
+    const list: Translate[] = [];
+    if (quickSupported) list.push((_, said, __, signal) => translateQuick(said, signal));
+    if (engine === 'better' && local.status === 'ready') list.push((_, said, before, signal) => translateLocal(said, before, { name, about }, signal));
+    return list;
+  }, [about, access, engine, local.status, name]);
+  const canTranslate = translators.length > 0;
+
+  // The browser starts its translator only from a click or a key press, so take the first ones.
+  useEffect(() => {
+    if (engine === 'openai' || quick === 'ready') return;
+    document.addEventListener('keydown', startQuick);
+    document.addEventListener('click', startQuick);
+    startQuick(); // enough by itself once the language files are there
+    return () => { document.removeEventListener('keydown', startQuick); document.removeEventListener('click', startQuick); };
+  }, [engine, quick]);
   const messages = chat?.messages ?? [];
   const recent = useRef(messages);
   recent.current = messages;
@@ -49,32 +73,39 @@ export function ChatScreen({ chatId, onNavigate }: { chatId: string; onNavigate:
     update(chatId, (chat) => ({ ...chat, messages: chat.messages.map((m) => (m.id === id ? { ...m, ...patch } : m)) }));
   }, [chatId, update]);
 
-  /** Fills in a saved message's missing side. What was typed or heard is already kept if this fails. */
-  const complete = useCallback(async (message: Message, translation: Promise<Translation>) => {
+  /** Fills in a saved message's other language. What was typed or heard is already kept if this fails. */
+  const complete = useCallback(async (message: Message, before: Message[], first?: Promise<Translation>) => {
+    const said = message.zh || message.en;
     setPending((ids) => new Set(ids).add(message.id));
     try {
-      const { zh, en } = await translation;
-      // What they said stays as it was heard.
-      change(message.id, { zh: message.who === 'them' && message.zh ? message.zh : zh, en });
+      for (const [i, run] of translators.entries()) {
+        const { zh, en } = await ((i === 0 && first) || run(message.who, said, before));
+        // Mandarin stays as it was heard or typed.
+        change(message.id, { zh: message.zh || zh, en });
+      }
     } catch (error) {
-      fail(error);
+      // Before the first click the browser refuses to start its translator; it fills in after.
+      if (!(error instanceof DOMException && error.name === 'NotAllowedError')) fail(error);
     } finally {
       setPending((ids) => new Set([...ids].filter((id) => id !== message.id)));
     }
-  }, [change, fail]);
+  }, [change, fail, translators]);
 
-  const add = useCallback((message: Message, translation?: Promise<Translation>) => {
+  const add = useCallback((message: Message, first?: Promise<Translation>) => {
     const before = recent.current;
     update(chatId, (chat) => addMessage(chat, message));
-    if (canTranslate) void complete(message, translation ?? interpret(message.who, message.zh || message.en, before));
-  }, [canTranslate, chatId, complete, interpret, update]);
+    if (canTranslate) void complete(message, before, first);
+  }, [canTranslate, chatId, complete, update]);
 
-  // Phrases saved before translation was possible are filled in as soon as it is.
+  // Every phrase is kept in both languages: ones saved before a translator was running are filled in once it is.
   const loaded = status !== 'loading';
+  const running = engine === 'openai' ? access === 'ok' : quick === 'ready' || local.status === 'ready';
+  const completeRef = useRef(complete);
+  completeRef.current = complete;
   useEffect(() => {
-    if (!canTranslate || !loaded) return;
-    for (const m of recent.current) if (!(m.zh && m.en)) void complete(m, interpret(m.who, m.zh || m.en, []));
-  }, [canTranslate, complete, interpret, loaded]);
+    if (!running || !loaded) return;
+    for (const m of recent.current) if (!(m.zh && m.en)) void completeRef.current(m, []);
+  }, [loaded, running]);
 
   // Typing: translate what is there at each pause, and reuse that translation on send.
   const [draft, setDraft] = useState(() => {
@@ -93,22 +124,23 @@ export function ChatScreen({ chatId, onNavigate }: { chatId: string; onNavigate:
 
   useEffect(() => {
     if (!text) return setPreview(null);
-    if (!canTranslate) return;
+    const run = translators[0];
+    if (!run) return;
     const stale = new AbortController();
     const timer = setTimeout(() => {
-      const result = interpret(who, text, recent.current, stale.signal);
+      const result = run(who, text, recent.current, stale.signal);
       ready.current = { text, who, result };
       result.then((translation) => { if (!stale.signal.aborted) setPreview({ text, ...translation }); }, (error: unknown) => {
         if (ready.current?.result === result) ready.current = null; // sending tries again
         if (error instanceof NeedsKeyError) needsKey();
       });
-    }, TYPING_PAUSE_MS);
+    }, engine === 'openai' || !quickSupported ? TYPING_PAUSE_MS : 0);
     return () => {
       clearTimeout(timer);
       // Sending takes the translation over; anything else typed since makes it useless.
       if (ready.current) stale.abort();
     };
-  }, [canTranslate, interpret, needsKey, text, who]);
+  }, [engine, needsKey, text, translators, who]);
 
   const send = () => {
     if (!text) return;
@@ -129,19 +161,24 @@ export function ChatScreen({ chatId, onNavigate }: { chatId: string; onNavigate:
     setMic('off');
   }, []);
 
-  // Speech always needs OpenAI, even when this device translates.
-  const [wantsMic, setWantsMic] = useState(false);
-  const showAccess = !onDevice || wantsMic;
+  const showAccess = engine === 'openai';
+  // What is being said shows in English too while it is still being said, when that costs nothing.
+  const [partialEn, setPartialEn] = useState('');
+  useEffect(() => {
+    if (!partial || engine === 'openai' || !quickSupported) return setPartialEn('');
+    const stale = new AbortController();
+    translateQuick(partial, stale.signal).then(({ en }) => { if (!stale.signal.aborted) setPartialEn(en); }, () => {});
+    return () => stale.abort();
+  }, [engine, partial]);
   // A session outlives renders, so it calls whatever `add` is current.
   const addRef = useRef(add);
   addRef.current = add;
 
   const startListening = async () => {
-    setWantsMic(true);
-    if (access === 'sign-in' || access === 'key') return;
+    if (showAccess && (access === 'sign-in' || access === 'key')) return;
     setMic('starting');
     try {
-      const started = await listen({
+      const started = await (engine === 'openai' ? listen : hear)({
         onPartial: (heard) => setPartial(isMandarin(heard) ? heard : ''),
         onFinal: (heard, at) => { if (isMandarin(heard)) addRef.current(draftMessage('them', heard, at)); },
         onLost: (message) => { stopListening(); toast.show(message, { variant: 'error' }); },
@@ -211,7 +248,7 @@ export function ChatScreen({ chatId, onNavigate }: { chatId: string; onNavigate:
             <Fragment key={m.id}>
             {day(m.at) !== day(messages[i - 1]?.at) && <li className="py-2 text-center text-sm text-muted">{day(m.at)}</li>}
             <li className={`flex items-end gap-1 ${m.who === 'me' ? 'flex-row-reverse' : ''}`}>
-              <button type="button" onClick={() => setOpenId(m.id)} aria-label={`Open: ${m.en || m.zh}`} className="min-w-0 max-w-[85%] text-start">
+              <button type="button" onClick={() => { setOpenId(m.id); if (m.zh && canSpeak) play(m.zh); }} aria-label={`Open and play: ${m.en || m.zh}`} className="min-w-0 max-w-[85%] text-start">
                 <Bubble mine={m.who === 'me'}>
                   {m.zh && <Hanzi text={m.zh} className="block text-2xl leading-relaxed" />}
                   {m.en && <span className="block">{m.en}</span>}
@@ -220,7 +257,7 @@ export function ChatScreen({ chatId, onNavigate }: { chatId: string; onNavigate:
               </button>
               {m.zh && canSpeak && <IconButton name="play" label="Play in Chinese" onClick={() => play(m.zh)} />}
               {canTranslate && !pending.has(m.id) && !(m.zh && m.en) && (
-                <button type="button" onClick={() => void complete(m, interpret(m.who, m.zh || m.en, []))} className="min-h-11 px-2 text-sm font-semibold text-accent">Translate</button>
+                <button type="button" onClick={() => void complete(m, [])} className="min-h-11 px-2 text-sm font-semibold text-accent">Translate</button>
               )}
             </li>
             </Fragment>
@@ -228,7 +265,10 @@ export function ChatScreen({ chatId, onNavigate }: { chatId: string; onNavigate:
         </ol>
         {partial && (
           <div className="mt-2 flex">
-            <Bubble mine={false}><Hanzi text={partial} className="block text-2xl leading-relaxed opacity-70" /></Bubble>
+            <Bubble mine={false}>
+              <Hanzi text={partial} className="block text-2xl leading-relaxed opacity-70" />
+              {partialEn && <span className="block opacity-70">{partialEn}</span>}
+            </Bubble>
           </div>
         )}
       </div>
@@ -238,24 +278,32 @@ export function ChatScreen({ chatId, onNavigate }: { chatId: string; onNavigate:
           {showAccess && access === 'sign-in' && <SignInPrompt app={fas} action="translate and listen" onNavigate={onNavigate} />}
           {showAccess && access === 'key' && (
             <p className="p-2">
-              {onDevice ? 'Listening' : 'Translation'} uses your own OpenAI key.{' '}
+              OpenAI translation uses your own key.{' '}
               <a href={fas.keys.manageUrl('openai')} target="_blank" rel="noopener noreferrer" className="font-semibold text-accent underline">Add it or allow this app</a>, then come back.
             </p>
           )}
-          {onDevice && local.status === 'loading' && (
-            <p role="status" className="px-2 pb-1 text-sm text-muted">
-              {local.percent < 100 ? `Getting the translator ready: ${local.percent}%` : 'Starting the translator…'} Your phrases are saved and will be translated after.
-            </p>
+          {engine !== 'openai' && quick === 'unsupported' && (
+            <p role="status" className="p-2 text-sm">For free translation, open this app in Chrome or Edge on a computer.</p>
           )}
-          {onDevice && local.status === 'failed' && (
+          {engine !== 'openai' && quick === 'downloading' && (
+            <p role="status" className="px-2 pb-1 text-sm text-muted">Getting the translator ready, the first time only. Your phrases are saved and will be translated in a minute or two.</p>
+          )}
+          {engine === 'better' && local.status === 'loading' && (
+            <p role="status" className="px-2 pb-1 text-sm text-muted">{local.percent < 100 ? `Getting the better translator ready: ${local.percent}%` : 'Starting the better translator…'}</p>
+          )}
+          {engine === 'better' && local.status === 'failed' && (
             <p role="alert" className="px-2 pb-1 text-sm">
               {local.message}{' '}
               <button type="button" onClick={loadLocal} className="min-h-11 font-semibold text-accent underline">Try again</button>
             </p>
           )}
+          {download !== null && (
+            <p role="status" className="px-2 pb-1 text-sm text-muted">Getting speech recognition ready, the first time only: {download}%</p>
+          )}
               {text && preview && (
-                <div aria-live="polite" className={`max-h-[30dvh] overflow-y-auto overscroll-contain px-2 pb-2 ${preview.text === text ? '' : 'opacity-50'}`}>
-                  {isMandarin(text) ? preview.en : <Hanzi text={preview.zh} className="text-xl leading-relaxed" />}
+                <div className="max-h-[30dvh] overflow-y-auto overscroll-contain px-2 pb-2">
+                  <Hanzi text={preview.zh} className="block text-2xl leading-relaxed" />
+                  {isMandarin(text) && <span className="block">{preview.en}</span>}
                 </div>
               )}
               {mic === 'on' && !partial && <p role="status" className="px-2 pb-1 text-sm text-muted">Listening for Mandarin…</p>}

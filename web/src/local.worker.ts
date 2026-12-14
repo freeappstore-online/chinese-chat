@@ -26,7 +26,7 @@ async function load() {
   // Not in every TypeScript lib yet.
   const gpu = (navigator as { gpu?: { requestAdapter(): Promise<{ features: Set<string> } | null> } }).gpu;
   const adapter = await gpu?.requestAdapter();
-  if (!adapter) throw new Error('This browser can’t run the translator: it has no WebGPU. Use a current Chrome or Edge, or turn off “Translate on this device”.');
+  if (!adapter) throw new Error('This browser can’t run the translator: it has no WebGPU. Use a current Chrome or Edge, or choose another translation in Settings.');
   let shown = -1;
   generator = await pipeline('text-generation', MODEL, {
     revision: REVISION,

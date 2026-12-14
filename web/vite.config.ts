@@ -9,7 +9,7 @@ import { pwaOptions } from '@freeappstore/sdk/pwa-config';
 const dropUnusedRuntime: Plugin = {
   name: 'drop-unused-onnx-runtime',
   generateBundle(_, bundle) {
-    for (const file of Object.keys(bundle)) if (/ort-wasm.*\.wasm$/.test(file)) delete bundle[file];
+    for (const file of Object.keys(bundle)) if (/ort-wasm.*(asyncify|jsep).*\.wasm$/.test(file)) delete bundle[file];
   },
 };
 

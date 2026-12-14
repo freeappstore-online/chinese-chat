@@ -8,7 +8,7 @@ export type Listener = {
   mute: (muted: boolean) => void;
 };
 
-type Handlers = {
+export type Handlers = {
   /** The words heard so far in the current turn; empty when there are none. */
   onPartial: (text: string) => void;
   /** A finished turn, and when it began. */
