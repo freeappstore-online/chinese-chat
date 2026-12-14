@@ -2,7 +2,24 @@ export type Speaker = 'me' | 'them';
 
 /** One thing said. A side that is still empty has not been translated yet. */
 export type Message = { id: string; who: Speaker; zh: string; en: string; at: number };
-export type Chat = { id: string; updated: number; messages: Message[] };
+/** Who a conversation is with. The note ("my neighbour, loves hiking") also helps the translation. */
+export type Person = { name?: string; about?: string };
+export type Chat = Person & { id: string; updated: number; messages: Message[] };
+
+export const chatTitle = (chat: Chat | undefined) => chat?.name || chat?.messages[0]?.en || chat?.messages[0]?.zh || 'Someone new';
+
+/** The conversation already going with this person, so a name never starts a second history. */
+export function findPerson(chats: Chat[], name: string): Chat | undefined {
+  const same = name.trim().toLocaleLowerCase();
+  return same ? chats.find((c) => c.name?.toLocaleLowerCase() === same) : undefined;
+}
+
+/** Conversations whose person or anything said in them, in either language, contains the search. */
+export function searchChats(chats: Chat[], query: string): Chat[] {
+  const wanted = query.trim().toLocaleLowerCase();
+  if (!wanted) return chats;
+  return chats.filter((c) => [c.name, c.about, ...c.messages.flatMap((m) => [m.zh, m.en])].some((text) => text?.toLocaleLowerCase().includes(wanted)));
+}
 
 const han = (text: string) => text.match(/\p{Script=Han}/gu)?.length ?? 0;
 

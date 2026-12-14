@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { addMessage, draftMessage, isMandarin } from './model';
+import { addMessage, draftMessage, findPerson, isMandarin, searchChats } from './model';
 
 it('keeps Mandarin and drops everything else the microphone hears', () => {
   expect(isMandarin('你好，你叫什么名字？')).toBe(true);
@@ -18,4 +18,16 @@ it('puts what was typed or heard on its own side', () => {
 it('orders messages by when they were said', () => {
   const chat = [draftMessage('them', '二', 2), draftMessage('them', '一', 1)].reduce(addMessage, { id: 'c', updated: 0, messages: [] });
   expect(chat.messages.map((m) => m.zh)).toEqual(['一', '二']);
+});
+
+it('finds a person by name and anything said with them', () => {
+  const chats = [
+    { id: 'a', name: 'Wang Li', updated: 1, messages: [draftMessage('them', '我喜欢火锅')] },
+    { id: 'b', name: 'Mei', about: 'neighbour', updated: 2, messages: [draftMessage('me', 'See you on Sunday')] },
+  ];
+  expect(findPerson(chats, ' wang li ')?.id).toBe('a');
+  expect(findPerson(chats, 'Wang')).toBeUndefined();
+  expect(searchChats(chats, '火锅').map((c) => c.id)).toEqual(['a']);
+  expect(searchChats(chats, 'sunday').map((c) => c.id)).toEqual(['b']);
+  expect(searchChats(chats, ' ')).toHaveLength(2);
 });

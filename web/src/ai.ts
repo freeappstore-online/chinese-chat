@@ -1,6 +1,6 @@
 import { ProxyNoGrantError } from '@freeappstore/sdk';
 import { fas } from './fas';
-import type { Message, Speaker } from './model';
+import type { Message, Person, Speaker } from './model';
 
 // Both calls spend the signed-in user's own OpenAI key, which the platform injects.
 
@@ -22,7 +22,7 @@ async function openai(path: string, body: unknown, signal?: AbortSignal) {
 }
 
 const INSTRUCTIONS = `You interpret a live conversation between "me" (an English speaker) and "them" (a Mandarin speaker).
-The user message is JSON: "recent" is what was said just before, for context only; "text" is what "who" says now.
+The user message is JSON: "person" is who "them" is, when known, for names and tone; "recent" is what was said just before, for context only; "text" is what "who" says now.
 Return "text" in both languages.
 - zh: natural, polite, spoken Mandarin in Simplified Chinese, as a native speaker would say it. No pinyin.
 - en: natural, plain English.
@@ -31,13 +31,13 @@ Return "text" in both languages.
 
 export type Translation = { zh: string; en: string };
 
-export async function translate(who: Speaker, text: string, recent: Message[], signal?: AbortSignal): Promise<Translation> {
+export async function translate(who: Speaker, text: string, recent: Message[], person: Person, signal?: AbortSignal): Promise<Translation> {
   const data = (await openai('responses', {
     model: 'gpt-6.1-terra',
     reasoning: { effort: 'none' },
     store: false,
     instructions: INSTRUCTIONS,
-    input: JSON.stringify({ recent: recent.slice(-6).map((m) => ({ who: m.who, zh: m.zh, en: m.en })), who, text }),
+    input: JSON.stringify({ person, recent: recent.slice(-6).map((m) => ({ who: m.who, zh: m.zh, en: m.en })), who, text }),
     text: {
       format: {
         type: 'json_schema',
