@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Spinner, useSetting, useToast } from '@freeappstore/sdk/ui';
 import { NeedsKeyError } from './ai';
+import { splitWords } from './choices';
 import { Composer } from './Composer';
 import { Hanzi } from './Hanzi';
 import { Icon } from './Icon';
 import { MessageDialog } from './MessageDialog';
+import { Meanings, useSelection } from './Meanings';
 import { Bubble, Messages } from './Messages';
 import { addMessage, type Chat, chatTitle, draftMessage, type Message, timeBeside } from './model';
 import { Notices } from './Notices';
@@ -98,6 +100,9 @@ export function ChatScreen({ chat, onNavigate }: { chat: Chat; onNavigate: (href
   const [openId, setOpenId] = useState<string | null>(null);
   const opened = messages.find((m) => m.id === openId);
   const open = useCallback((message: Message) => { setOpenId(message.id); if (message.zh) play(message.zh); }, [play]);
+  const { selection, toggle, clear } = useSelection();
+  const selected = messages.find((m) => m.id === selection?.id);
+  const selectWord = useCallback((message: Message, at: number) => { if (toggle(message.id, at)) play(message.zh); }, [play, toggle]);
   const translateAgain = useCallback((message: Message) => void complete(message, current.current), [complete]);
 
   /** Where the next typed message goes when it is not the end of the conversation. */
@@ -131,7 +136,7 @@ export function ChatScreen({ chat, onNavigate }: { chat: Chat; onNavigate: (href
         {messages.length === 0 && !partial && (
           <p className="px-6 py-16 text-center text-muted">Type what either of you says, or tap the microphone to hear them.</p>
         )}
-        <Messages messages={messages} pending={pending} canTranslate={canTranslate} onOpen={open} onPlay={play} onTranslate={translateAgain} />
+        <Messages messages={messages} pending={pending} canTranslate={canTranslate} selection={selection} onWord={selectWord} onOpen={open} onPlay={play} onTranslate={translateAgain} />
         {partial && (
           <div className="mt-2 flex">
             <Bubble mine={false}>
@@ -145,6 +150,7 @@ export function ChatScreen({ chat, onNavigate }: { chat: Chat; onNavigate: (href
       <div ref={composer} className="fixed inset-x-0 bottom-0 z-10 md:start-80 md:group-data-[list=right]:start-0 md:group-data-[list=right]:end-80 border-t border-line bg-paper pb-[env(safe-area-inset-bottom)] ps-[env(safe-area-inset-left)] pe-[env(safe-area-inset-right)]">
         <div className="mx-auto max-w-2xl p-2">
           <Notices engine={engine} access={access} onNavigate={onNavigate} />
+          {selected && <Meanings words={splitWords(selected.zh)} at={selection!.at} onClear={clear} />}
           {mic === 'on' && !partial && <p role="status" className="px-2 pb-1 text-sm text-muted">Listening for Mandarin…</p>}
           {anchor && (
             <p className="flex items-center gap-2 px-2 text-sm text-muted">

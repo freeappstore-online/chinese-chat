@@ -1,10 +1,21 @@
-import { memo, useEffect, useState } from 'react';
+import { memo, type ReactNode, useEffect, useState } from 'react';
+import { splitWords } from './choices';
+import { isMandarin } from './model';
 
 type Syllables = typeof import('pinyin-pro').pinyin;
 let loaded: Syllables | undefined;
 
+type Props = {
+  text: string;
+  className?: string;
+  /** Makes each word a button, called with its place among the words. */
+  onWord?: (at: number) => void;
+  /** The places of the selected words. */
+  selected?: number[];
+};
+
 /** Chinese with pinyin over each character. The pinyin dictionary loads on first use. */
-export const Hanzi = memo(function Hanzi({ text, className = '' }: { text: string; className?: string }) {
+export const Hanzi = memo(function Hanzi({ text, className = '', onWord, selected }: Props) {
   const [pinyin, setPinyin] = useState<Syllables | undefined>(() => loaded);
   useEffect(() => {
     if (loaded) return;
@@ -14,13 +25,29 @@ export const Hanzi = memo(function Hanzi({ text, className = '' }: { text: strin
     return () => { live = false; };
   }, []);
 
+  // Read as a whole, since how a character is said depends on the ones around it.
+  const characters: { origin: string; shown: ReactNode }[] = pinyin
+    ? pinyin(text, { type: 'all' }).map((c, i) => ({
+      origin: c.origin,
+      shown: c.isZh
+        ? <ruby key={i} className="px-[0.06em]">{c.origin}<rt className="pinyin font-normal text-muted">{c.pinyin}</rt></ruby>
+        : <span key={i}>{c.origin}</span>,
+    }))
+    : [...text].map((origin) => ({ origin, shown: origin }));
+
+  let next = 0;
   return (
     <span lang="zh-CN" className={`chinese ${className}`}>
-      {pinyin
-        ? pinyin(text, { type: 'all' }).map((c, i) => c.isZh
-          ? <ruby key={i} className="px-[0.06em]">{c.origin}<rt className="pinyin font-normal text-muted">{c.pinyin}</rt></ruby>
-          : <span key={i}>{c.origin}</span>)
-        : text}
+      {onWord ? splitWords(text).map((word, at) => {
+        const own: ReactNode[] = [];
+        for (let length = 0; length < word.length && next < characters.length; next++) {
+          own.push(characters[next]!.shown);
+          length += characters[next]!.origin.length;
+        }
+        return isMandarin(word) ? (
+          <button key={at} type="button" aria-label={`What ${word} means`} aria-pressed={!!selected?.includes(at)} onClick={() => onWord(at)} className={`rounded ${selected?.includes(at) ? 'bg-accent text-paper [&_rt]:text-paper' : 'hover:bg-line'}`}>{own}</button>
+        ) : <span key={at}>{own}</span>;
+      }) : characters.map((c) => c.shown)}
     </span>
   );
 });

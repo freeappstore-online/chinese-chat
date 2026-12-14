@@ -35,6 +35,9 @@ const GRAMMAR = new Set(['a', 'an', 'the', 'to', 'of', 'is', 'am', 'are', 'be', 
 
 const segmenter = new Intl.Segmenter('zh', { granularity: 'word' });
 
+/** Chinese text as its words, punctuation included. */
+export const splitWords = (zh: string) => [...segmenter.segment(zh)].map(({ segment }) => segment);
+
 /** Whether this is an English word the list knows. */
 export const isEnglish = (words: Words, word: string) => GRAMMAR.has(word) || !!find(words, word);
 

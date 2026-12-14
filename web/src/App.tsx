@@ -11,7 +11,7 @@ import type { Engine, ListSide, Voice } from './settings';
 import { ChatsProvider, useChats } from './store';
 import { UpdateBar } from './UpdateBar';
 
-const ABOUT = 'Chinese Chat helps you talk with people in Chinese. Conversations are saved only on this device. What you type, and what the microphone hears while listening is on, is sent to OpenAI only if you choose OpenAI in Settings, with your own key. Otherwise everything stays on this device. Speech recognition is by SenseVoice from FunAudioLLM; the better on-device translation is by Tencent Hy-MT3 and the better voice is Kokoro (both Apache 2.0). Word choices are from CC-CEDICT and wordfreq (CC BY-SA 4.0), and Tatoeba sentences (CC BY 2.0).';
+const ABOUT = 'Chinese Chat helps you talk with people in Chinese. Conversations are saved only on this device. What you type, and what the microphone hears while listening is on, is sent to OpenAI only if you choose OpenAI in Settings, with your own key. Otherwise everything stays on this device. Speech recognition is by SenseVoice from FunAudioLLM; the better on-device translation is by Tencent Hy-MT3 and the better voice is Kokoro (both Apache 2.0). Word choices and meanings are from CC-CEDICT and wordfreq (CC BY-SA 4.0), and Tatoeba sentences (CC BY 2.0).';
 
 const SETTINGS: SettingDefinition[] = [
   {

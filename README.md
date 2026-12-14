@@ -8,7 +8,8 @@ Talk with people in Chinese: https://chinese-chat.freeappstore.online
 - **Choose words**: while typing English, any word in the Chinese can be changed. Click it, or put the cursor on the English one, then press Shift + its number or the up and down arrows.
 - **Correct**: open a message to edit or delete it, or to add one before or after it.
 - **Listen**: what the other person says in Mandarin is added to the conversation and translated. Other languages, including your own English, are ignored.
-- **Play** a message aloud, or tap it to show it large. Click the Chinese above the text box to hear a phrase before sending it.
+- **What a word means**: tap any Chinese word, and more beside it. The cross or Esc clears them.
+- **Play** a message aloud, or tap its English to show it large, edit or delete it. Click the Chinese above the text box to hear a phrase before sending it.
 - Conversations are saved only on the device (IndexedDB).
 
 Free by default, with nothing to set up:
@@ -20,6 +21,8 @@ Free by default, with nothing to set up:
 | Speak | the device's own voice (`say.ts`) | [Kokoro v1.1 Chinese](https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh), 340 MB, WebGPU (`voice.worker.ts`, `zhuyin.ts`) |
 
 Word choices (`choices.ts`, `words.txt`) are made by `scripts/build-words.py` from [CC-CEDICT](https://www.mdbg.net/chinese/dictionary?page=cc-cedict), CC BY-SA 4.0, ordered by jieba's word frequencies (MIT).
+
+Meanings (`meanings.txt`) are made from CC-CEDICT by `scripts/build-meanings.py`.
 
 Pinyin (`pinyin.ts`, `sounds.txt`, `pairs.txt`) uses lists made by `scripts/build-sounds.py` from CC-CEDICT, [wordfreq](https://github.com/rspeer/wordfreq) (CC BY-SA 4.0) and [Tatoeba](https://tatoeba.org) sentences (CC BY 2.0).
 
