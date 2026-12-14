@@ -7,6 +7,9 @@ const PATHS = {
   send: 'M12 19V5M5 12l7-7 7 7',
   play: 'M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14',
   copy: 'M9 9h12v12H9zM5 15H3V3h12v2',
+  edit: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z',
+  above: 'M3 15h18v6H3zM12 3v8M8 7h8',
+  below: 'M3 3h18v6H3zM12 13v8M8 17h8',
   swap: 'M7 4 3 8l4 4M3 8h14M17 12l4 4-4 4M21 16H7',
 };
 

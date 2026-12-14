@@ -4,12 +4,14 @@ import { Modal, SignInPrompt, Spinner, useSetting, useToast } from '@freeappstor
 import { useAccess } from './access';
 import { NeedsKeyError, type Translation, translate } from './ai';
 import { fas } from './fas';
+import { applyPicks, choicesFor, loadWords, type Picks, type Words } from './choices';
 import { Hanzi } from './Hanzi';
 import { Icon } from './Icon';
 import { hear, useSpeechDownload } from './hear';
 import { type Listener, listen } from './listen';
 import { loadLocal, translateLocal, useLocalState } from './local';
-import { addMessage, chatTitle, draftMessage, isMandarin, type Message, type Speaker } from './model';
+import { MessageForm } from './MessageForm';
+import { addMessage, chatTitle, draftMessage, isMandarin, type Message, type Speaker, timeBeside } from './model';
 import { pwa } from './pwa';
 import { quickSupported, startQuick, translateQuick, useQuickState } from './quick';
 import { hush, loadVoice, say, useVoiceState } from './say';
@@ -68,6 +70,8 @@ export function ChatScreen({ chatId, onNavigate }: { chatId: string; onNavigate:
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const [openId, setOpenId] = useState<string | null>(null);
   const opened = messages.find((m) => m.id === openId);
+  const [editing, setEditing] = useState(false);
+  const close = () => { setOpenId(null); setEditing(false); };
 
   const fail = useCallback((error: unknown) => {
     if (error instanceof NeedsKeyError) needsKey();
@@ -99,7 +103,7 @@ export function ChatScreen({ chatId, onNavigate }: { chatId: string; onNavigate:
   const add = useCallback((message: Message, first?: Promise<Translation>) => {
     const before = recent.current;
     update(chatId, (chat) => addMessage(chat, message));
-    if (canTranslate) void complete(message, before, first);
+    if (canTranslate && !(message.zh && message.en)) void complete(message, before, first);
   }, [canTranslate, chatId, complete, update]);
 
   // Every phrase is kept in both languages: ones saved before a translator was running are filled in once it is.
@@ -147,11 +151,41 @@ export function ChatScreen({ chatId, onNavigate }: { chatId: string; onNavigate:
     };
   }, [engine, needsKey, text, translators, who]);
 
+  // Typing English: other Chinese words for the one just typed, picked with the arrow keys.
+  const [words, setWords] = useState<Words | null>(null);
+  const [picks, setPicks] = useState<Picks>({});
+  const typing = !!text;
+  useEffect(() => { if (typing) loadWords().then(setWords, () => {}); else setPicks({}); }, [typing]);
+  const english = preview && !isMandarin(preview.text) ? preview : null;
+  const choices = useMemo(() => (words && english ? choicesFor(words, english.text, english.zh) : null), [english, words]);
+  const picked = choices ? picks[choices.word] ?? choices.options[0]! : null;
+  const previewZh = words && english ? applyPicks(words, english.text, english.zh, picks) : preview?.zh;
+  const pick = (option: string) => { if (choices) setPicks((all) => ({ ...all, [choices.word]: option })); };
+  const pickBeside = (step: 1 | -1) => {
+    const { options } = choices!;
+    pick(options[(options.indexOf(picked!) + step + options.length) % options.length]!);
+  };
+
+  /** Where the next typed message goes when it is not the end of the conversation. */
+  const [place, setPlace] = useState<{ id: string; side: 'before' | 'after' } | null>(null);
+  const anchor = messages.find((m) => m.id === place?.id);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const addBeside = (side: 'before' | 'after') => {
+    setPlace({ id: opened!.id, side });
+    close();
+    setTimeout(() => input.current?.focus()); // after the dialog has given the focus back
+  };
+
   const send = () => {
     if (!text) return;
+    const message = draftMessage(who, text, anchor && timeBeside(messages, anchor.id, place!.side));
+    const changed = preview?.text === text && previewZh !== preview.zh;
     const same = ready.current?.text === text && ready.current.who === who;
-    add(draftMessage(who, text), same ? ready.current!.result : undefined);
+    // Picked words are kept as they are, so there is nothing left to translate.
+    if (changed) add({ ...message, zh: previewZh! });
+    else add(message, same ? ready.current!.result : undefined);
     ready.current = null;
+    setPlace(null);
     setDraft('');
   };
 
@@ -316,9 +350,31 @@ export function ChatScreen({ chatId, onNavigate }: { chatId: string; onNavigate:
           )}
               {text && preview && (
                 <div className="max-h-[30dvh] overflow-y-auto overscroll-contain px-2 pb-2">
-                  <Hanzi text={preview.zh} className="block" />
+                  <Hanzi text={previewZh!} className="block" />
                   {isMandarin(text) && <span className="english block">{preview.en}</span>}
                 </div>
+              )}
+              {text && choices && (
+                <ul aria-label={`Chinese for “${choices.word}”. Up and down arrows choose.`} className="flex max-h-[30dvh] flex-wrap gap-1 overflow-y-auto px-2 pb-2">
+                  {choices.options.map((option) => (
+                    <li key={option}>
+                      <button
+                        type="button"
+                        aria-pressed={option === picked}
+                        onClick={() => { pick(option); input.current?.focus(); }}
+                        className={`min-h-11 rounded border px-3 ${option === picked ? 'border-accent bg-accent-soft' : 'border-line bg-panel'}`}
+                      >
+                        <Hanzi text={option} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {anchor && (
+                <p className="flex items-center gap-2 px-2 text-sm text-muted">
+                  <span className="min-w-0 flex-1 truncate">Adding {place!.side} “{anchor.en || anchor.zh}”</span>
+                  <button type="button" onClick={() => setPlace(null)} className="min-h-11 px-2 font-semibold text-accent">Cancel</button>
+                </p>
               )}
               {mic === 'on' && !partial && <p role="status" className="px-2 pb-1 text-sm text-muted">Listening for Mandarin…</p>}
               <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); send(); }}>
@@ -341,13 +397,16 @@ export function ChatScreen({ chatId, onNavigate }: { chatId: string; onNavigate:
                   <span className="block truncate px-2">{who === 'me' ? 'Me' : name || 'Them'}</span>
                 </button>
                 <textarea
+                  ref={input}
                   aria-label={who === 'me' ? 'What you want to say' : 'What they said'}
                   placeholder={who === 'me' ? 'What you say…' : `What ${name || 'they'} said…`}
                   rows={1}
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); }
+                    if (e.nativeEvent.isComposing || e.shiftKey) return;
+                    if (e.key === 'Enter') { e.preventDefault(); send(); }
+                    if (choices && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); pickBeside(e.key === 'ArrowDown' ? 1 : -1); }
                   }}
                   enterKeyHint="send"
                   className="field-sizing-content max-h-32 min-h-11 min-w-0 flex-1 resize-none rounded-3xl border border-line-strong bg-paper px-4 py-2 text-ink"
@@ -359,13 +418,23 @@ export function ChatScreen({ chatId, onNavigate }: { chatId: string; onNavigate:
         </div>
       </div>
 
-      <Modal open={!!opened} onClose={() => setOpenId(null)} ariaLabel="Message">
-        {opened && (
+      <Modal open={!!opened} onClose={close} ariaLabel={editing ? 'Edit message' : 'Message'}>
+        {opened && editing && (
+          <MessageForm message={opened} onClose={() => setEditing(false)} onSave={(message) => {
+            change(message.id, message);
+            setEditing(false);
+            if (canTranslate && !(message.zh && message.en)) void complete(message, []);
+          }} />
+        )}
+        {opened && !editing && (
           <div className="large flex flex-col gap-4">
             {opened.zh && <Hanzi text={opened.zh} />}
             {opened.en && <p className="english">{opened.en}</p>}
             <div className="flex flex-wrap gap-1 border-t border-line pt-2">
               {opened.zh && <IconButton name="play" label="Play in Chinese" onClick={() => play(opened.zh)} />}
+              <IconButton name="edit" label="Edit" onClick={() => setEditing(true)} />
+              <IconButton name="above" label="Add a message before this" onClick={() => addBeside('before')} />
+              <IconButton name="below" label="Add a message after this" onClick={() => addBeside('after')} />
               <IconButton name="copy" label="Copy" onClick={() => {
                 navigator.clipboard.writeText(opened.zh || opened.en).then(() => toast.show('Copied'), fail);
               }} />
@@ -375,7 +444,7 @@ export function ChatScreen({ chatId, onNavigate }: { chatId: string; onNavigate:
                 onClick={() => change(opened.id, { who: opened.who === 'me' ? 'them' : 'me' })}
               />
               <IconButton name="trash" label="Delete message" onClick={() => {
-                setOpenId(null);
+                close();
                 update(chatId, (chat) => ({ ...chat, messages: chat.messages.filter((m) => m.id !== opened.id) }));
               }} />
             </div>

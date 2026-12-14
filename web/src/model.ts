@@ -45,6 +45,21 @@ export function addMessage(chat: Chat, message: Message): Chat {
   return { ...chat, messages, updated: Date.now() };
 }
 
+/** A time that puts a new message directly before or after one already there. */
+export function timeBeside(messages: Message[], id: string, side: 'before' | 'after'): number {
+  const i = messages.findIndex((m) => m.id === id);
+  const { at } = messages[i]!;
+  const next = messages[side === 'before' ? i - 1 : i + 1];
+  return next ? (at + next.at) / 2 : at + (side === 'before' ? -1 : 1);
+}
+
+/** An edited message. Changing one language clears the other, to be translated again; changing both keeps both. */
+export function editMessage(message: Message, zh: string, en: string): Message {
+  const newZh = zh !== message.zh;
+  const newEn = en !== message.en;
+  return { ...message, zh: newEn && !newZh && en ? '' : zh, en: newZh && !newEn && zh ? '' : en };
+}
+
 export function isChat(value: unknown): value is Chat {
   const chat = value as Chat | null;
   return typeof chat === 'object' && chat !== null && typeof chat.id === 'string' && Array.isArray(chat.messages);
