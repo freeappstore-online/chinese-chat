@@ -30,3 +30,7 @@ it('ends a long turn at a shorter pause', () => {
 it('ignores silence and a single click', () => {
   expect(run([[0.002, 2000], [0.2, 50], [0.002, 2000]])).toHaveLength(0);
 });
+
+it('does not take room noise for speech after the microphone was muted', () => {
+  expect(run([[0.01, 5000], [0, 5000], [0.01, 5000]])).toHaveLength(0);
+});

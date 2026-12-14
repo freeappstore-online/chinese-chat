@@ -1,4 +1,5 @@
 import { StyleTextToSpeech2Model, Tensor } from '@huggingface/transformers';
+import { graphics, keep, serve } from './model-worker';
 
 // Kokoro 82M v1.1 Chinese (Apache-2.0). Pinned: a new revision downloads its 340 MB again.
 const MODEL = 'onnx-community/Kokoro-82M-v1.1-zh-ONNX';
@@ -9,48 +10,26 @@ const CACHE = 'voice-model-v1';
 const STYLE = 256;
 const LONGEST = 510;
 
-export type Request = { type: 'load' } | { type: 'speak'; id: number; sounds: string };
-export type Reply =
-  | { type: 'progress'; percent: number }
-  | { type: 'ready' }
-  | { type: 'failed'; message: string }
-  | { type: 'done'; id: number; audio: Float32Array };
-
-const post = (reply: Reply, transfer: Transferable[] = []) => self.postMessage(reply, { transfer });
-
-async function keep(path: string): Promise<Response> {
-  const url = `https://huggingface.co/${MODEL}/resolve/${REVISION}/${path}`;
-  const cache = await caches.open(CACHE);
-  const saved = await cache.match(url);
-  if (saved) return saved;
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`The voice could not be downloaded (${response.status}).`);
-  await cache.put(url, response.clone()).catch(() => {});
-  return response;
-}
+const file = (path: string) => keep(CACHE, `https://huggingface.co/${MODEL}/resolve/${REVISION}/${path}`);
 
 let model: StyleTextToSpeech2Model;
 let styles: Float32Array;
 let ids: Record<string, number>;
 
-async function load() {
-  let shown = -1;
+async function load(onProgress: (percent: number) => void) {
+  await graphics();
   const [voice, tokenizer, loaded] = await Promise.all([
-    keep(`voices/${VOICE}.bin`).then((r) => r.arrayBuffer()),
-    keep('tokenizer.json').then((r) => r.json() as Promise<{ model: { vocab: Record<string, number> } }>),
+    file(`voices/${VOICE}.bin`),
+    file('tokenizer.json'),
     StyleTextToSpeech2Model.from_pretrained(MODEL, {
       revision: REVISION,
       device: 'webgpu',
       dtype: 'fp32',
-      progress_callback: (info) => {
-        if (info.status !== 'progress_total') return;
-        const percent = Math.floor(info.progress);
-        if (percent !== shown) post({ type: 'progress', percent: (shown = percent) });
-      },
+      progress_callback: (info) => { if (info.status === 'progress_total') onProgress(info.progress); },
     }),
   ]);
   styles = new Float32Array(voice);
-  ids = tokenizer.model.vocab;
+  ids = (JSON.parse(new TextDecoder().decode(tokenizer)) as { model: { vocab: Record<string, number> } }).model.vocab;
   model = loaded as StyleTextToSpeech2Model;
 }
 
@@ -65,11 +44,4 @@ async function speak(sounds: string): Promise<Float32Array> {
   return Float32Array.from(waveform.data as Float32Array);
 }
 
-let queue: Promise<unknown> = Promise.resolve();
-self.onmessage = ({ data }: MessageEvent<Request>) => {
-  queue = queue.then(async () => {
-    if (data.type === 'load') { await load(); return post({ type: 'ready' }); }
-    const audio = await speak(data.sounds);
-    post({ type: 'done', id: data.id, audio }, [audio.buffer]);
-  }).catch((error: unknown) => post({ type: 'failed', message: error instanceof Error ? error.message : String(error) }));
-};
+serve<string, Float32Array>({ load, run: speak });

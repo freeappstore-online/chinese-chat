@@ -1,0 +1,85 @@
+// The worker's side of a model that runs on this device. `on-device.ts` is the page's side.
+
+export type Request<Input> = { type: 'load' } | { type: 'run'; id: number; input: Input } | { type: 'cancel'; id: number };
+export type Reply<Output> =
+  | { type: 'progress'; percent: number }
+  | { type: 'ready' }
+  | { type: 'failed'; message: string }
+  | { type: 'done'; id: number; output: Output }
+  | { type: 'error'; id: number; message: string };
+
+const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** Loads a model when asked, then runs requests one at a time. */
+export function serve<Input, Output>({ load, run }: {
+  load: (onProgress: (percent: number) => void) => Promise<void>;
+  run: (input: Input, signal: AbortSignal) => Promise<Output>;
+}): void {
+  const post = (reply: Reply<Output>) => self.postMessage(reply);
+  const requests = new Map<number, AbortController>();
+  let queue: Promise<void> = Promise.resolve();
+
+  const start = async () => {
+    let shown = -1;
+    try {
+      await load((exact) => {
+        const percent = Math.floor(exact);
+        if (percent !== shown) post({ type: 'progress', percent: (shown = percent) });
+      });
+      post({ type: 'ready' });
+    } catch (error) {
+      post({ type: 'failed', message: reason(error) });
+    }
+  };
+  const answer = async (id: number, input: Input, { signal }: AbortController) => {
+    try {
+      if (!signal.aborted) {
+        const output = await run(input, signal);
+        if (!signal.aborted) post({ type: 'done', id, output });
+      }
+    } catch (error) {
+      post({ type: 'error', id, message: reason(error) });
+    } finally {
+      requests.delete(id);
+    }
+  };
+
+  self.onmessage = ({ data }: MessageEvent<Request<Input>>) => {
+    if (data.type === 'cancel') return requests.get(data.id)?.abort();
+    if (data.type === 'load') { queue = queue.then(start); return; }
+    const request = new AbortController();
+    requests.set(data.id, request);
+    queue = queue.then(() => answer(data.id, data.input, request));
+  };
+}
+
+/** Downloads a file once and then serves the browser's copy, so the model also works offline. */
+export async function keep(cacheName: string, url: string, onProgress?: (percent: number) => void): Promise<ArrayBuffer> {
+  const cache = await caches.open(cacheName);
+  const saved = await cache.match(url);
+  if (saved) return saved.arrayBuffer();
+  const response = await fetch(url);
+  if (!response.ok || !response.body) throw new Error(`The download did not work (${response.status}).`);
+  const total = Number(response.headers.get('content-length'));
+  let received = 0;
+  const counted = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, out) {
+      received += chunk.length;
+      if (total) onProgress?.((received / total) * 100);
+      out.enqueue(chunk);
+    },
+  }));
+  const data = await new Response(counted).arrayBuffer();
+  // A full disk must not stop this session from working.
+  await cache.put(url, new Response(data)).catch(() => {});
+  return data;
+}
+
+/** What this computer's graphics chip can do; the bigger models need one. */
+export async function graphics(): Promise<{ features: Set<string> }> {
+  // Not in every TypeScript lib yet.
+  const { gpu } = navigator as { gpu?: { requestAdapter(): Promise<{ features: Set<string> } | null> } };
+  const adapter = await gpu?.requestAdapter();
+  if (!adapter) throw new Error('This browser has no WebGPU, which this needs. Use a current Chrome or Edge on a computer.');
+  return adapter;
+}

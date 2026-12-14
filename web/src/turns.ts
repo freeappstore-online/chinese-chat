@@ -26,7 +26,8 @@ export class TurnDetector {
   /** Call regularly with the current level (RMS, 0-1). True when a turn has just ended. */
   tick(level: number, now: number): boolean {
     // The background level drops at once and creeps up, so steady noise stops counting as speech.
-    this.floor = Math.max(0.002, Math.min(level, this.floor * 1.003));
+    // A muted microphone gives pure silence, which says nothing about the room.
+    if (level > 0) this.floor = Math.max(0.002, Math.min(level, this.floor * 1.003));
     if (level > Math.max(0.006, this.floor * 3)) {
       this.loudTicks++;
       if (this.loudTicks >= 2) this.heard(now); // a single click is not speech

@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
-import { ConfirmDialog, type SettingDefinition, Shell } from '@freeappstore/sdk/ui';
+import { ConfirmDialog, type SettingDefinition, Shell, Spinner } from '@freeappstore/sdk/ui';
 import { ChatList } from './ChatList';
-import { ChatScreen, type Engine, IconButton, type Voice } from './ChatScreen';
+import { ChatScreen } from './ChatScreen';
 import { fas } from './fas';
 import { FONT_SETTINGS, Fonts } from './fonts';
+import { IconButton } from './IconButton';
 import { chatTitle, findPerson, type Person } from './model';
 import { PersonForm } from './PersonForm';
+import type { Engine, Voice } from './settings';
 import { ChatsProvider, useChats } from './store';
 import { UpdateBar } from './UpdateBar';
 
@@ -43,7 +45,7 @@ export default function App() {
 }
 
 function Screens() {
-  const { chats, update, remove } = useChats();
+  const { chats, status, create, update, remove } = useChats();
   const [path, setPath] = useState(() => window.location.pathname);
   const [form, setForm] = useState<'new' | 'edit' | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -60,19 +62,17 @@ function Screens() {
   };
   const open = (id: string) => navigate(`/c/${id}`);
 
-  const chatId = /^\/c\/([\w-]{1,64})$/.exec(path)?.[1];
-  const chat = chats.find((c) => c.id === chatId);
+  const wanted = /^\/c\/([\w-]{1,64})$/.exec(path)?.[1];
+  const chat = chats.find((c) => c.id === wanted);
+  const chatId = chat || status === 'loading' ? wanted : undefined; // deleted ones lead back to the list
 
   const savePerson = (person: Person) => {
-    const id = form === 'edit' ? chatId! : findPerson(chats, person.name!)?.id ?? crypto.randomUUID();
-    update(id, (current) => ({
-      ...current,
-      // Starting again with someone already known keeps their details, apart from a newly written note.
-      name: form === 'edit' ? person.name : current.name ?? person.name,
-      about: form === 'edit' ? person.about : person.about || current.about,
-    }));
     setForm(null);
-    if (form === 'new') open(id);
+    if (form === 'edit') return update(chatId!, (current) => ({ ...current, ...person }));
+    const known = findPerson(chats, person.name!);
+    // Starting again with someone already known keeps their details, apart from a newly written note.
+    if (known && person.about) update(known.id, (current) => ({ ...current, about: person.about }));
+    open(known?.id ?? create(person));
   };
 
   return (
@@ -85,7 +85,7 @@ function Screens() {
           {chatId ? (
             <>
               <span className="md:hidden"><IconButton name="back" label="All conversations" onClick={() => navigate('/')} /></span>
-              <button type="button" onClick={() => setForm('edit')} aria-label={`${chatTitle(chat)}. Edit person.`} className="flex h-11 min-w-0 flex-col justify-center px-2 text-start leading-tight">
+              <button type="button" disabled={!chat} onClick={() => setForm('edit')} aria-label={`${chatTitle(chat)}. Edit person.`} className="flex h-11 min-w-0 flex-col justify-center px-2 text-start leading-tight">
                 <span className="max-w-full truncate text-[16px] font-bold">{chatTitle(chat)}</span>
                 {chat?.about && <span className="max-w-full truncate text-[12px] text-muted">{chat.about}</span>}
               </button>
@@ -113,7 +113,7 @@ function Screens() {
           <ChatList openId={chatId} onOpen={open} onNew={() => setForm('new')} />
         </aside>
         <div className="min-w-0 flex-1">
-          {chatId ? <ChatScreen key={chatId} chatId={chatId} onNavigate={navigate} /> : (
+          {chat ? <ChatScreen key={chat.id} chat={chat} onNavigate={navigate} /> : status === 'loading' ? <div className="grid place-items-center p-12"><Spinner /></div> : (
             <>
               <h1 className="sr-only" tabIndex={-1} data-fas-page-heading="">Conversations</h1>
               {chats.length > 0 && <p className="hidden p-16 text-center text-muted md:block">Choose a conversation, or start a new one.</p>}

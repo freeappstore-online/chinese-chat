@@ -2,10 +2,13 @@
 export type Words = Map<string, string[]>;
 /** Which Chinese word was picked for an English one, in the phrase being typed. */
 export type Picks = Record<string, string>;
-/** The word being typed, and the Chinese words there are for it. The first is the translator's. */
-export type Choices = { word: string; options: string[] };
+/** An English word in the phrase (from `start` to `end`) and the Chinese there is for it. The first option is the translator's. */
+export type Choice = { word: string; start: number; end: number; options: string[]; picked: string };
+/** A piece of the Chinese, and the choice it came from when there is one. */
+export type Piece = { zh: string; choice?: Choice };
 
-const MOST = 6;
+/** As many as there are number keys. */
+const MOST = 9;
 
 let loaded: Promise<Words> | undefined;
 /** The word list (CC-CEDICT, see scripts/build-words.py) loads when typing starts. */
@@ -18,9 +21,10 @@ export const parseWords = (text: string): Words => new Map(text.split('\n').map(
   return [english, chinese.split(' ')];
 }));
 
-const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}' -]+/gu, ' ').replace(/\s+/g, ' ').trim();
+/** Words that only hold an English sentence together, so there is nothing to choose. */
+const GRAMMAR = new Set(['a', 'an', 'the', 'to', 'of', 'is', 'am', 'are', 'be', 'was', 'were', 'do', 'does', 'it', 'and']);
+
 const segmenter = new Intl.Segmenter('zh', { granularity: 'word' });
-const bare = (zh: string) => zh.replace(/[\p{P}\s]+$/u, '');
 
 /** A word as listed, or the listed form of a plural or a verb with an ending. */
 function find(words: Words, word: string): string[] | undefined {
@@ -28,37 +32,57 @@ function find(words: Words, word: string): string[] | undefined {
   return forms.map((form) => words.get(form)).find(Boolean);
 }
 
-/** Where in `zh` a listed word is, if the translator used one: as a word of its own, or else as part of one (很累). */
-function usedFor(zh: string, listed: string[]): { segment: string; index: number } | undefined {
-  const whole = [...segmenter.segment(zh)].find(({ segment }) => listed.includes(segment));
-  if (whole) return whole;
-  const [segment] = listed.filter((word) => zh.includes(word)).sort((a, b) => b.length - a.length);
-  return segment ? { segment, index: zh.indexOf(segment) } : undefined;
+/**
+ * Splits the Chinese for an English phrase into pieces, with the words that can be changed and the
+ * picks already made in place.
+ */
+export function chooseWords(words: Words, text: string, zh: string, picks: Picks): Piece[] {
+  const typed = [...text.matchAll(/[\p{L}'-]+/gu)].map(({ 0: word, index }) => ({ word: word.toLowerCase(), start: index, end: index + word.length }));
+  const segments = [...segmenter.segment(zh)].map(({ segment, index }) => ({ zh: segment, at: index }));
+  const used: { at: number; length: number; choice: Choice }[] = [];
+  const free = (at: number, length: number) => used.every((u) => at >= u.at + u.length || at + length <= u.at);
+
+  /** Where the translator used one of these words: as a word of its own, or else as part of one (很累). */
+  const locate = (listed: string[]) => {
+    const whole = segments.find((s) => listed.includes(s.zh) && free(s.at, s.zh.length));
+    if (whole) return whole;
+    const parts = listed.map((word) => ({ zh: word, at: zh.indexOf(word) })).filter((p) => p.at >= 0 && free(p.at, p.zh.length));
+    return parts.sort((a, b) => b.zh.length - a.zh.length)[0];
+  };
+
+  for (let i = 0; i < typed.length;) {
+    let taken = 1;
+    for (let count = Math.min(3, typed.length - i); count > 0; count--) {
+      const part = typed.slice(i, i + count);
+      const word = part.map((p) => p.word).join(' ');
+      const listed = GRAMMAR.has(word) ? undefined : find(words, word);
+      if (!listed) continue;
+      const found = count === typed.length ? { zh: zh.replace(/[\p{P}\s]+$/u, ''), at: 0 } : locate(listed);
+      if (!found?.zh) continue;
+      const options = [...new Set([found.zh, ...listed])].slice(0, MOST);
+      if (options.length > 1) {
+        const picked = options.includes(picks[word] ?? '') ? picks[word]! : found.zh;
+        used.push({ at: found.at, length: found.zh.length, choice: { word, start: part[0]!.start, end: part.at(-1)!.end, options, picked } });
+      }
+      taken = count;
+      break;
+    }
+    i += taken;
+  }
+
+  const pieces: Piece[] = [];
+  let at = 0;
+  for (const { at: start, length, choice } of used.sort((a, b) => a.at - b.at)) {
+    if (start > at) pieces.push({ zh: zh.slice(at, start) });
+    pieces.push({ zh: choice.picked, choice });
+    at = start + length;
+  }
+  if (at < zh.length) pieces.push({ zh: zh.slice(at) });
+  return pieces;
 }
 
-/** What can be picked for the last word (or words) of the English `text`, translated as `zh`. */
-export function choicesFor(words: Words, text: string, zh: string): Choices | null {
-  const typed = plain(text).split(' ');
-  for (let count = Math.min(3, typed.length); count > 0; count--) {
-    const word = typed.slice(-count).join(' ');
-    const listed = find(words, word);
-    if (!listed) continue;
-    const first = count === typed.length ? bare(zh) : usedFor(zh, listed)?.segment;
-    if (!first) continue;
-    const options = [...new Set([first, ...listed])].slice(0, MOST);
-    if (options.length > 1) return { word, options };
-  }
-  return null;
-}
-
-/** The translation with the picked words in place of the translator's. */
-export function applyPicks(words: Words, text: string, zh: string, picks: Picks): string {
-  const typed = plain(text);
-  for (const [word, picked] of Object.entries(picks)) {
-    if (typed === word) return picked;
-    if (!` ${typed} `.includes(` ${word} `)) continue;
-    const used = usedFor(zh, find(words, word) ?? []);
-    if (used) zh = zh.slice(0, used.index) + picked + zh.slice(used.index + used.segment.length);
-  }
-  return zh;
+/** The choice for the word the cursor is on, or else the last one before it. */
+export function choiceAt(pieces: Piece[], cursor: number): Choice | undefined {
+  const choices = pieces.flatMap((p) => p.choice ?? []).sort((a, b) => a.start - b.start);
+  return choices.filter((c) => c.start <= cursor).at(-1) ?? choices[0];
 }

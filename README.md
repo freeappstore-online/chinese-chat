@@ -4,7 +4,7 @@ Talk with people in Chinese: https://chinese-chat.freeappstore.online
 
 - **People**: one conversation per person, with a name and an optional note. The list stays beside the conversation on a computer, and search covers names and messages.
 - **Type** for yourself or for them, in English or Chinese. The translation, with pinyin, appears as you type. Phrases typed before the translator is ready are saved and filled in later.
-- **Choose words**: while typing English, the up and down arrows pick another Chinese word for the one just typed.
+- **Choose words**: while typing English, any word in the Chinese can be changed. Click it, or put the cursor on the English one, then press Shift + its number or the up and down arrows.
 - **Correct**: open a message to edit or delete it, or to add one before or after it.
 - **Listen**: what the other person says in Mandarin is added to the conversation and translated. Other languages, including your own English, are ignored.
 - **Play** a message aloud, or tap it to show it large.
@@ -20,7 +20,7 @@ Free by default, with nothing to set up:
 
 Word choices (`choices.ts`, `words.txt`) are made by `scripts/build-words.py` from [CC-CEDICT](https://www.mdbg.net/chinese/dictionary?page=cc-cedict), CC BY-SA 4.0, ordered by jieba's word frequencies (MIT).
 
-Models are downloaded once and kept by the browser. `turns.ts` finds the end of each spoken turn. The OpenAI choice goes through the FreeAppStore proxy, which needs this rule once:
+Models are downloaded once and kept by the browser. Each runs in a worker: `on-device.ts` is the page's side and `model-worker.ts` the worker's. `turns.ts` finds the end of each spoken turn. The OpenAI choice goes through the FreeAppStore proxy, which needs this rule once:
 
 ```bash
 fas proxy allow "https://api.openai.com/" --user-key --methods POST --app chinese-chat

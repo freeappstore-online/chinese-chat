@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 
 type Syllables = typeof import('pinyin-pro').pinyin;
 let loaded: Syllables | undefined;
 
 /** Chinese with pinyin over each character. The pinyin dictionary loads on first use. */
-export function Hanzi({ text, className = '' }: { text: string; className?: string }) {
+export const Hanzi = memo(function Hanzi({ text, className = '' }: { text: string; className?: string }) {
   const [pinyin, setPinyin] = useState<Syllables | undefined>(() => loaded);
   useEffect(() => {
     if (loaded) return;
@@ -23,4 +23,4 @@ export function Hanzi({ text, className = '' }: { text: string; className?: stri
         : text}
     </span>
   );
-}
+});

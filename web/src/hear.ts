@@ -1,6 +1,6 @@
-import { useSyncExternalStore } from 'react';
 import type { Handlers, Listener } from './listen';
-import type { Reply, Request } from './speech.worker';
+import { onDevice } from './on-device';
+import type { Heard } from './speech.worker';
 import { TurnDetector } from './turns';
 
 const RATE = 16_000;
@@ -12,55 +12,18 @@ const REFRESH_BLOCKS = 10;
 /** SenseVoice takes up to 30 seconds at a time. */
 const MAX_BLOCKS = 25_000 / BLOCK_MS;
 
-/** How far the speech model has downloaded, or null when it is not downloading. */
-let percent: number | null = null;
-const listeners = new Set<() => void>();
-const setPercent = (next: number | null) => { percent = next; for (const listener of listeners) listener(); };
-export const useSpeechDownload = () => useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => percent);
-
-type Heard = { text: string; language: string };
-let worker: Worker | undefined;
-let ready: Promise<void> | undefined;
-let nextId = 0;
-const waiting = new Map<number, { resolve: (heard: Heard) => void; reject: (error: Error) => void }>();
-
-/** Starts the speech model, downloading it the first time (240 MB). */
-function start(): Promise<void> {
-  return (ready ??= new Promise((resolve, reject) => {
-    worker = new Worker(new URL('./speech.worker.ts', import.meta.url), { type: 'module' });
-    const fail = (message: string) => {
-      const error = new Error(message);
-      worker?.terminate();
-      ready = undefined;
-      setPercent(null);
-      for (const request of waiting.values()) request.reject(error);
-      waiting.clear();
-      reject(error);
-    };
-    worker.onerror = () => fail('Speech recognition stopped working.');
-    worker.onmessage = ({ data }: MessageEvent<Reply>) => {
-      if (data.type === 'progress') setPercent(data.percent);
-      else if (data.type === 'ready') { setPercent(null); resolve(); }
-      else if (data.type === 'failed') fail(data.message);
-      else { waiting.get(data.id)?.resolve(data); waiting.delete(data.id); }
-    };
-    void navigator.storage?.persist?.();
-    worker.postMessage({ type: 'load' } satisfies Request);
-  }));
-}
+/** The speech recogniser. It takes 16 kHz sound. */
+export const speech = onDevice<Float32Array, Heard>(() => new Worker(new URL('./speech.worker.ts', import.meta.url), { type: 'module' }));
 
 function recognise(blocks: Float32Array[]): Promise<Heard> {
   const samples = new Float32Array(blocks.length * blocks[0]!.length);
   blocks.forEach((block, i) => samples.set(block, i * block.length));
-  return new Promise((resolve, reject) => {
-    const id = nextId++;
-    waiting.set(id, { resolve, reject });
-    worker!.postMessage({ type: 'recognise', id, samples } satisfies Request, [samples.buffer]);
-  });
+  return speech.run(samples, { transfer: [samples.buffer] });
 }
 
 /** Listens on this device: nothing the microphone hears leaves it. Reports Mandarin only. */
 export async function hear({ onPartial, onFinal, onLost }: Handlers): Promise<Listener> {
+  await speech.load(); // before the microphone opens: the first time this takes minutes
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
   const audio = new AudioContext({ sampleRate: RATE });
   const turns = new TurnDetector();
@@ -92,7 +55,6 @@ export async function hear({ onPartial, onFinal, onLost }: Handlers): Promise<Li
   };
 
   try {
-    await start();
     await audio.audioWorklet.addModule('/capture.js');
     await audio.resume();
   } catch (error) {
@@ -112,7 +74,7 @@ export async function hear({ onPartial, onFinal, onLost }: Handlers): Promise<Li
     if (!wasTalking && turns.talking) began = Date.now();
     if (ended) return finish();
     if (!turns.talking) { blocks = blocks.slice(-LEAD_BLOCKS); return; }
-    if (blocks.length >= MAX_BLOCKS) return finish();
+    if (blocks.length >= MAX_BLOCKS) { finish(); began = Date.now(); return; }
     if (busy || blocks.length - recognised < REFRESH_BLOCKS) return;
     busy = true;
     recognised = blocks.length;
