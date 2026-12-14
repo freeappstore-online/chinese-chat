@@ -1,14 +1,18 @@
 {
-  "name": "chinese-chat",
-  "short_name": "chinese-chat",
+  "name": "Chinese Chat",
+  "short_name": "Chinese Chat",
+  "description": "Talk with people in Chinese: type in English, get Chinese with pinyin, and see what they say translated live.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#ffffff",
-  "theme_color": "#2563eb",
+  "theme_color": "#b8322a",
   "orientation": "any",
   "id": "/",
   "scope": "/",
   "min_viewport_width": 320,
+  "permissions": [
+    { "name": "microphone", "reason": "Hears what the other person says in Mandarin, only while you have listening on" }
+  ],
   "icons": [
     {
       "src": "/pwa-192x192.png",

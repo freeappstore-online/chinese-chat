@@ -1,0 +1,21 @@
+import { expect, it } from 'vitest';
+import { addMessage, draftMessage, isMandarin } from './model';
+
+it('keeps Mandarin and drops everything else the microphone hears', () => {
+  expect(isMandarin('你好，你叫什么名字？')).toBe(true);
+  expect(isMandarin('我在 Google 工作')).toBe(true);
+  expect(isMandarin('Nice to meet you')).toBe(false);
+  expect(isMandarin('How do you say 你好 in a shop?')).toBe(false);
+  expect(isMandarin('日本語を話します')).toBe(false);
+  expect(isMandarin('。')).toBe(false);
+});
+
+it('puts what was typed or heard on its own side', () => {
+  expect(draftMessage('me', 'hello')).toMatchObject({ zh: '', en: 'hello' });
+  expect(draftMessage('them', '你好')).toMatchObject({ zh: '你好', en: '' });
+});
+
+it('orders messages by when they were said', () => {
+  const chat = [draftMessage('them', '二', 2), draftMessage('them', '一', 1)].reduce(addMessage, { id: 'c', updated: 0, messages: [] });
+  expect(chat.messages.map((m) => m.zh)).toEqual(['一', '二']);
+});
