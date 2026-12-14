@@ -99,6 +99,7 @@ function Screens() {
       statusBar={!chatId}
       headerActions={(
         <>
+          {chat && <IconButton name="edit" label="Rename conversation" onClick={() => setForm('edit')} />}
           {chat && <IconButton name="trash" label="Delete conversation" onClick={() => setDeleting(true)} />}
           <IconButton name="plus" label="New conversation" onClick={() => setForm('new')} />
         </>
