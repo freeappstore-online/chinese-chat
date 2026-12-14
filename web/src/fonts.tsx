@@ -7,10 +7,10 @@ const LATIN = {
   display: { label: 'Display', stack: 'Fraunces, Georgia, serif' },
   mono: { label: 'Monospace', stack: 'ui-monospace, Menlo, Consolas, monospace' },
 };
+/** For text marked as Chinese the browser turns these into the system's own Heiti and Songti. */
 const CHINESE = {
-  sans: { label: 'Sans (Heiti)', stack: '"PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", sans-serif' },
-  serif: { label: 'Serif (Songti)', stack: '"Songti SC", SimSun, "Noto Serif SC", "Noto Serif CJK SC", serif' },
-  kai: { label: 'Brush (Kaiti)', stack: '"Kaiti SC", STKaiti, KaiTi, serif' },
+  sans: { label: 'Sans (Heiti)', stack: 'sans-serif' },
+  serif: { label: 'Serif (Songti)', stack: 'serif' },
 };
 /** Each part of a phrase has its own size and typeface. */
 const PARTS: { id: string; label: string; size: number; fonts: Record<string, { label: string; stack: string }> }[] = [
