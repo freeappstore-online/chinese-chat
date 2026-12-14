@@ -1,0 +1,21 @@
+{
+  "name": "chinese-chat",
+  "private": true,
+  "packageManager": "pnpm@10.30.3",
+  "engines": {
+    "node": ">=22"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "sharp"
+    ]
+  },
+  "scripts": {
+    "dev": "pnpm --filter @chinese-chat/web dev",
+    "build": "pnpm --filter @chinese-chat/web build",
+    "preview": "pnpm --filter @chinese-chat/web preview",
+    "typecheck": "pnpm --filter @chinese-chat/web exec tsc -b",
+    "test": "pnpm --filter @chinese-chat/web test"
+  }
+}
