@@ -140,6 +140,14 @@ h3 {
   font-family: var(--font-display);
 }
 html { overflow-wrap: anywhere; }
+
+/* A phrase: sizes and typefaces come from Settings (fonts.tsx). `large` is a phrase opened on its own. */
+.chinese { font-family: var(--chinese-font); font-size: var(--chinese-size); line-height: 1.625; }
+.pinyin { font-family: var(--pinyin-font); font-size: var(--pinyin-size); }
+.english { font-family: var(--english-font); font-size: var(--english-size); }
+.large .chinese { font-size: calc(var(--chinese-size) * 1.5); }
+.large .pinyin { font-size: calc(var(--pinyin-size) * 1.5); }
+.large .english { font-size: calc(var(--english-size) * 1.25); }
 /* No bottom inset: the Shell pads the bottom itself (its status bar, or the frame). */
 body { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
 img, video, canvas { max-width: 100%; }

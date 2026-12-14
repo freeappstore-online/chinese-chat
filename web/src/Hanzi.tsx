@@ -15,10 +15,10 @@ export function Hanzi({ text, className = '' }: { text: string; className?: stri
   }, []);
 
   return (
-    <span lang="zh-CN" className={className}>
+    <span lang="zh-CN" className={`chinese ${className}`}>
       {pinyin
         ? pinyin(text, { type: 'all' }).map((c, i) => c.isZh
-          ? <ruby key={i} className="px-[0.06em]">{c.origin}<rt className="font-normal text-muted">{c.pinyin}</rt></ruby>
+          ? <ruby key={i} className="px-[0.06em]">{c.origin}<rt className="pinyin font-normal text-muted">{c.pinyin}</rt></ruby>
           : <span key={i}>{c.origin}</span>)
         : text}
     </span>

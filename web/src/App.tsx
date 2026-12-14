@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { ConfirmDialog, type SettingDefinition, Shell } from '@freeappstore/sdk/ui';
 import { ChatList } from './ChatList';
-import { ChatScreen, type Engine, IconButton } from './ChatScreen';
+import { ChatScreen, type Engine, IconButton, type Voice } from './ChatScreen';
 import { fas } from './fas';
+import { FONT_SETTINGS, Fonts } from './fonts';
 import { chatTitle, findPerson, type Person } from './model';
 import { PersonForm } from './PersonForm';
 import { ChatsProvider, useChats } from './store';
 
-const ABOUT = 'Chinese Chat helps you talk with people in Chinese. Conversations are saved only on this device. What you type, and what the microphone hears while listening is on, is sent to OpenAI only if you choose OpenAI in Settings, with your own key. Otherwise everything stays on this device. Speech recognition is by SenseVoice from FunAudioLLM; the better on-device translation is by Tencent Hy-MT3 (Apache 2.0).';
+const ABOUT = 'Chinese Chat helps you talk with people in Chinese. Conversations are saved only on this device. What you type, and what the microphone hears while listening is on, is sent to OpenAI only if you choose OpenAI in Settings, with your own key. Otherwise everything stays on this device. Speech recognition is by SenseVoice from FunAudioLLM; the better on-device translation is by Tencent Hy-MT3 and the better voice is Kokoro (both Apache 2.0).';
 
 const SETTINGS: SettingDefinition[] = [
   {
@@ -22,6 +23,18 @@ const SETTINGS: SettingDefinition[] = [
       { value: 'openai' satisfies Engine, label: 'OpenAI with my own key' },
     ],
   },
+  {
+    key: 'voice',
+    type: 'select',
+    label: 'Voice',
+    default: 'device' satisfies Voice,
+    description: 'Reads Chinese aloud when you tap a phrase. The better voice is free, downloads 340 MB once and needs a computer with Chrome or Edge.',
+    options: [
+      { value: 'device' satisfies Voice, label: 'This device’s voice' },
+      { value: 'better' satisfies Voice, label: 'Better voice' },
+    ],
+  },
+  ...FONT_SETTINGS,
 ];
 
 export default function App() {
@@ -91,6 +104,7 @@ function Screens() {
         </>
       )}
     >
+      <Fonts />
       <div className="md:flex">
         {/* On a computer everyone stays listed beside the open conversation; on a phone it is one or the other. */}
         <aside aria-label="Conversations" className={`md:sticky md:top-[49px] md:block md:h-[calc(100dvh-49px)] md:w-80 md:shrink-0 md:overflow-y-auto md:border-e md:border-line ${chatId ? 'hidden' : ''}`}>

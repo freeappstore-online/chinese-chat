@@ -12,11 +12,13 @@ import { loadLocal, translateLocal, useLocalState } from './local';
 import { addMessage, chatTitle, draftMessage, isMandarin, type Message, type Speaker } from './model';
 import { pwa } from './pwa';
 import { quickSupported, startQuick, translateQuick, useQuickState } from './quick';
-import { canSpeak, say } from './say';
+import { hush, loadVoice, say, useVoiceState } from './say';
 import { DRAFTS, useChats } from './store';
 
 /** Which translator and speech recogniser to use. The free ones run on this device. */
 export type Engine = 'quick' | 'better' | 'openai';
+/** What reads Chinese aloud: the device's own voice, or a better one that is downloaded. */
+export type Voice = 'device' | 'better';
 type Translate = (who: Speaker, text: string, before: Message[], signal?: AbortSignal) => Promise<Translation>;
 
 /** OpenAI waits for a pause in typing; the browser's translator keeps up with every key. */
@@ -37,6 +39,9 @@ export function ChatScreen({ chatId, onNavigate }: { chatId: string; onNavigate:
   const local = useLocalState();
   const download = useSpeechDownload();
   useEffect(() => { if (engine === 'better') loadLocal(); }, [engine]);
+  const [voice] = useSetting<Voice>('voice');
+  const betterVoice = useVoiceState();
+  useEffect(() => { if (voice === 'better') loadVoice(); }, [voice]);
 
   /** The translators to use, quickest first: each later one improves on the one before. */
   const translators = useMemo<Translate[]>(() => {
@@ -204,7 +209,7 @@ export function ChatScreen({ chatId, onNavigate }: { chatId: string; onNavigate:
       document.removeEventListener('visibilitychange', onHide);
       listener.current?.stop();
       listener.current = null;
-      if (canSpeak) speechSynthesis.cancel();
+      hush();
     };
   }, [stopListening]);
 
@@ -218,7 +223,7 @@ export function ChatScreen({ chatId, onNavigate }: { chatId: string; onNavigate:
 
   const play = (zh: string) => {
     listener.current?.mute(true); // otherwise the app hears itself
-    say(zh, () => listener.current?.mute(false));
+    void say(zh, voice === 'better', () => listener.current?.mute(false));
   };
 
   // Keep the newest words in view, above the composer whatever its height.
@@ -248,14 +253,14 @@ export function ChatScreen({ chatId, onNavigate }: { chatId: string; onNavigate:
             <Fragment key={m.id}>
             {day(m.at) !== day(messages[i - 1]?.at) && <li className="py-2 text-center text-sm text-muted">{day(m.at)}</li>}
             <li className={`flex items-end gap-1 ${m.who === 'me' ? 'flex-row-reverse' : ''}`}>
-              <button type="button" onClick={() => { setOpenId(m.id); if (m.zh && canSpeak) play(m.zh); }} aria-label={`Open and play: ${m.en || m.zh}`} className="min-w-0 max-w-[85%] text-start">
+              <button type="button" onClick={() => { setOpenId(m.id); if (m.zh) play(m.zh); }} aria-label={`Open and play: ${m.en || m.zh}`} className="min-w-0 max-w-[85%] text-start">
                 <Bubble mine={m.who === 'me'}>
-                  {m.zh && <Hanzi text={m.zh} className="block text-2xl leading-relaxed" />}
-                  {m.en && <span className="block">{m.en}</span>}
+                  {m.zh && <Hanzi text={m.zh} className="block" />}
+                  {m.en && <span className="english block">{m.en}</span>}
                   {pending.has(m.id) && <span className="text-sm text-muted">Translating…</span>}
                 </Bubble>
               </button>
-              {m.zh && canSpeak && <IconButton name="play" label="Play in Chinese" onClick={() => play(m.zh)} />}
+              {m.zh && <IconButton name="play" label="Play in Chinese" onClick={() => play(m.zh)} />}
               {canTranslate && !pending.has(m.id) && !(m.zh && m.en) && (
                 <button type="button" onClick={() => void complete(m, [])} className="min-h-11 px-2 text-sm font-semibold text-accent">Translate</button>
               )}
@@ -266,8 +271,8 @@ export function ChatScreen({ chatId, onNavigate }: { chatId: string; onNavigate:
         {partial && (
           <div className="mt-2 flex">
             <Bubble mine={false}>
-              <Hanzi text={partial} className="block text-2xl leading-relaxed opacity-70" />
-              {partialEn && <span className="block opacity-70">{partialEn}</span>}
+              <Hanzi text={partial} className="block opacity-70" />
+              {partialEn && <span className="english block opacity-70">{partialEn}</span>}
             </Bubble>
           </div>
         )}
@@ -297,13 +302,22 @@ export function ChatScreen({ chatId, onNavigate }: { chatId: string; onNavigate:
               <button type="button" onClick={loadLocal} className="min-h-11 font-semibold text-accent underline">Try again</button>
             </p>
           )}
+          {voice === 'better' && betterVoice.status === 'loading' && (
+            <p role="status" className="px-2 pb-1 text-sm text-muted">{betterVoice.percent < 100 ? `Getting the better voice ready: ${betterVoice.percent}%` : 'Starting the better voice…'}</p>
+          )}
+          {voice === 'better' && betterVoice.status === 'failed' && (
+            <p role="alert" className="px-2 pb-1 text-sm">
+              {betterVoice.message} Using this device’s voice.{' '}
+              <button type="button" onClick={loadVoice} className="min-h-11 font-semibold text-accent underline">Try again</button>
+            </p>
+          )}
           {download !== null && (
             <p role="status" className="px-2 pb-1 text-sm text-muted">Getting speech recognition ready, the first time only: {download}%</p>
           )}
               {text && preview && (
                 <div className="max-h-[30dvh] overflow-y-auto overscroll-contain px-2 pb-2">
-                  <Hanzi text={preview.zh} className="block text-2xl leading-relaxed" />
-                  {isMandarin(text) && <span className="block">{preview.en}</span>}
+                  <Hanzi text={preview.zh} className="block" />
+                  {isMandarin(text) && <span className="english block">{preview.en}</span>}
                 </div>
               )}
               {mic === 'on' && !partial && <p role="status" className="px-2 pb-1 text-sm text-muted">Listening for Mandarin…</p>}
@@ -347,11 +361,11 @@ export function ChatScreen({ chatId, onNavigate }: { chatId: string; onNavigate:
 
       <Modal open={!!opened} onClose={() => setOpenId(null)} ariaLabel="Message">
         {opened && (
-          <div className="flex flex-col gap-4">
-            {opened.zh && <Hanzi text={opened.zh} className="text-4xl leading-relaxed" />}
-            {opened.en && <p className="text-lg">{opened.en}</p>}
+          <div className="large flex flex-col gap-4">
+            {opened.zh && <Hanzi text={opened.zh} />}
+            {opened.en && <p className="english">{opened.en}</p>}
             <div className="flex flex-wrap gap-1 border-t border-line pt-2">
-              {opened.zh && canSpeak && <IconButton name="play" label="Play in Chinese" onClick={() => play(opened.zh)} />}
+              {opened.zh && <IconButton name="play" label="Play in Chinese" onClick={() => play(opened.zh)} />}
               <IconButton name="copy" label="Copy" onClick={() => {
                 navigator.clipboard.writeText(opened.zh || opened.en).then(() => toast.show('Copied'), fail);
               }} />
