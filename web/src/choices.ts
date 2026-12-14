@@ -1,9 +1,18 @@
 /** English words to Chinese ones, the likeliest first. */
 export type Words = Map<string, string[]>;
-/** Which Chinese word was picked for an English one, in the phrase being typed. */
+/** Which Chinese word was picked for each choice in the phrase being typed, by its key. */
 export type Picks = Record<string, string>;
-/** An English word in the phrase (from `start` to `end`) and the Chinese there is for it. The first option is the translator's. */
-export type Choice = { word: string; start: number; end: number; options: string[]; picked: string };
+/** A typed word (from `start` to `end`), English or pinyin, and the Chinese there is for it. */
+export type Choice = {
+  key: string;
+  word: string;
+  start: number;
+  end: number;
+  options: string[];
+  picked: string;
+  /** Pinyin of several syllables: the picks that let each character be chosen by itself, as for a name. */
+  apart?: Picks;
+};
 /** A piece of the Chinese, and the choice it came from when there is one. */
 export type Piece = { zh: string; choice?: Choice };
 
@@ -25,6 +34,9 @@ export const parseWords = (text: string): Words => new Map(text.split('\n').map(
 const GRAMMAR = new Set(['a', 'an', 'the', 'to', 'of', 'is', 'am', 'are', 'be', 'was', 'were', 'do', 'does', 'it', 'and']);
 
 const segmenter = new Intl.Segmenter('zh', { granularity: 'word' });
+
+/** Whether this is an English word the list knows. */
+export const isEnglish = (words: Words, word: string) => GRAMMAR.has(word) || !!find(words, word);
 
 /** A word as listed, or the listed form of a plural or a verb with an ending. */
 function find(words: Words, word: string): string[] | undefined {
@@ -62,7 +74,7 @@ export function chooseWords(words: Words, text: string, zh: string, picks: Picks
       const options = [...new Set([found.zh, ...listed])].slice(0, MOST);
       if (options.length > 1) {
         const picked = options.includes(picks[word] ?? '') ? picks[word]! : found.zh;
-        used.push({ at: found.at, length: found.zh.length, choice: { word, start: part[0]!.start, end: part.at(-1)!.end, options, picked } });
+        used.push({ at: found.at, length: found.zh.length, choice: { key: word, word, start: part[0]!.start, end: part.at(-1)!.end, options, picked } });
       }
       taken = count;
       break;

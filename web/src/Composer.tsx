@@ -1,9 +1,10 @@
 import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { getPreference, removePreference, setPreference } from '@freeappstore/sdk/persist';
 import { NeedsKeyError, type Translation } from './ai';
-import { choiceAt, chooseWords, loadWords, type Picks, type Piece, type Words } from './choices';
+import { type Choice, choiceAt, chooseWords, loadWords, type Picks, type Piece, type Words } from './choices';
 import { Hanzi } from './Hanzi';
 import { Icon } from './Icon';
+import { choosePinyin, loadSounds, readPinyin, type Sounds } from './pinyin';
 import { isMandarin, type Message, type Speaker } from './model';
 import { DRAFTS } from './store';
 import type { Translate } from './useTranslators';
@@ -43,19 +44,34 @@ export function Composer({ chatId, name, messages, translators, instant, needsKe
     else removePreference(DRAFTS, chatId);
   }, [chatId, draft]);
 
+  // Other Chinese for each typed word: the same meaning for English, the same sound for pinyin.
+  const [lists, setLists] = useState<{ words: Words; sounds: Sounds } | null>(null);
+  const [picks, setPicks] = useState<Picks>({});
+  const [readAs, setReadAs] = useState<'pinyin' | 'english' | null>(null);
+  const typing = !!text;
+  useEffect(() => {
+    if (typing) Promise.all([loadWords(), loadSounds()]).then(([words, sounds]) => setLists({ words, sounds }), () => {});
+    else { setPicks({}); setReadAs(null); }
+  }, [typing]);
+  const pinyin = useMemo(() => (lists && text && !isMandarin(text) ? readPinyin(lists.sounds, lists.words, text) : undefined), [lists, text]);
+  const asPinyin = !!pinyin && (readAs ? readAs === 'pinyin' : pinyin.certain);
+  const fromPinyin = useMemo(() => (asPinyin ? choosePinyin(lists!.sounds, pinyin, picks) : null), [asPinyin, lists, picks, pinyin]);
+  /** What is being said: the box as it is, or the Chinese its pinyin stands for. */
+  const said = fromPinyin ? joined(fromPinyin) : text;
+
   // The translation of what is in the box. Sending takes it over.
   const latest = useRef<{ text: string; who: Speaker; result: Promise<Translation> } | null>(null);
   const [preview, setPreview] = useState<(Translation & { text: string }) | null>(null);
   useEffect(() => {
     const run = translators[0];
-    if (!text) return setPreview(null);
+    if (!said) return setPreview(null);
     if (!run) return;
     const stale = new AbortController();
     const timer = setTimeout(() => {
-      const result = run(who, text, recent.current, stale.signal);
-      latest.current = { text, who, result };
+      const result = run(who, said, recent.current, stale.signal);
+      latest.current = { text: said, who, result };
       result.then((translation) => {
-        if (latest.current?.result === result) setPreview({ text, ...translation });
+        if (latest.current?.result === result) setPreview({ text: said, ...translation });
       }, (error: unknown) => {
         if (latest.current?.result === result) latest.current = null; // sending tries again
         if (error instanceof NeedsKeyError) needsKey();
@@ -65,41 +81,44 @@ export function Composer({ chatId, name, messages, translators, instant, needsKe
       clearTimeout(timer);
       if (latest.current) stale.abort();
     };
-  }, [instant, needsKey, text, translators, who]);
+  }, [instant, needsKey, said, translators, who]);
 
-  // Typing English: other Chinese words for each word, following the cursor.
-  const [words, setWords] = useState<Words | null>(null);
-  const [picks, setPicks] = useState<Picks>({});
+  // The choices on show follow the cursor, until another word is clicked.
   const [cursor, setCursor] = useState(draft.length);
   const indent = draft.length - draft.trimStart().length;
-  const typing = !!text;
-  useEffect(() => { if (typing) loadWords().then(setWords, () => {}); else setPicks({}); }, [typing]);
+  const [clicked, setClicked] = useState<string | null>(null);
+  const moveTo = (position: number) => {
+    if (position === cursor) return;
+    setCursor(position);
+    setClicked(null);
+  };
   const pieces = useMemo<Piece[]>(() => {
+    if (fromPinyin) return fromPinyin;
     if (!preview) return [];
-    return words && !isMandarin(preview.text) ? chooseWords(words, preview.text, preview.zh, picks) : [{ zh: preview.zh }];
-  }, [picks, preview, words]);
-  const choice = choiceAt(pieces, cursor - indent);
+    return lists && !isMandarin(preview.text) ? chooseWords(lists.words, preview.text, preview.zh, picks) : [{ zh: preview.zh }];
+  }, [fromPinyin, lists, picks, preview]);
+  const choice = pieces.find((p) => p.choice?.key === clicked)?.choice ?? choiceAt(pieces, cursor - indent);
 
   const pick = (option: string | undefined) => {
-    if (choice && option) setPicks((all) => ({ ...all, [choice.word]: option }));
+    if (choice && option) setPicks((all) => ({ ...all, [choice.key]: option }));
     input.current?.focus();
   };
-  const goTo = (end: number) => {
+  const takeApart = ({ key, apart }: Choice) => {
+    setPicks(({ [key]: _, ...others }) => ({ ...others, ...apart }));
+    setClicked(Object.keys(apart!)[0]!);
     input.current?.focus();
-    input.current?.setSelectionRange(indent + end, indent + end);
-    setCursor(indent + end);
   };
 
   const send = () => {
     if (!text) return;
-    const made = latest.current?.text === text && latest.current.who === who ? latest.current.result : null;
+    const made = latest.current?.text === said && latest.current.who === who ? latest.current.result : null;
     const runs: Translate[] = made ? [() => made, ...translators.slice(1)] : translators;
     const [first] = runs;
-    const picked = words && Object.keys(picks).length > 0 && !isMandarin(text);
+    const picked = lists && !fromPinyin && Object.keys(picks).length > 0 && !isMandarin(text);
     // Picked words are what the person wants to say, so no better translator replaces them.
-    onSend(who, text, picked && first ? [async (...about) => {
+    onSend(who, said, picked && first ? [async (...about) => {
       const translation = await first(...about);
-      return { ...translation, zh: joined(chooseWords(words, text, translation.zh, picks)) };
+      return { ...translation, zh: joined(chooseWords(lists.words, text, translation.zh, picks)) };
     }] : runs);
     latest.current = null;
     setPreview(null);
@@ -126,7 +145,7 @@ export function Composer({ chatId, name, messages, translators, instant, needsKe
 
   return (
     <>
-      {text && preview && (
+      {text && pieces.length > 0 && (
         <div className="max-h-[30dvh] overflow-y-auto overscroll-contain px-2 pb-2">
           <p className="flex flex-wrap items-end">
             {pieces.map((piece, i) => (piece.choice ? (
@@ -134,30 +153,38 @@ export function Composer({ chatId, name, messages, translators, instant, needsKe
                 key={i}
                 type="button"
                 aria-label={`Change ${piece.zh} (${piece.choice.word})`}
-                aria-pressed={piece.choice.word === choice?.word}
-                onClick={() => goTo(piece.choice!.end)}
-                className={`border-b-2 ${piece.choice.word === choice?.word ? 'border-accent bg-accent-soft' : 'border-line-strong'}`}
+                aria-pressed={piece.choice.key === choice?.key}
+                onClick={() => { setClicked(piece.choice!.key); input.current?.focus(); }}
+                className={`border-b-2 ${piece.choice.key === choice?.key ? 'border-accent bg-accent-soft' : 'border-line-strong'}`}
               >
                 <Hanzi text={piece.zh} />
               </button>
             ) : <Hanzi key={i} text={piece.zh} className="border-b-2 border-transparent" />))}
           </p>
-          {isMandarin(text) && <span className="english block">{preview.en}</span>}
+          {preview && isMandarin(said) && isMandarin(preview.text) && <span className="english block">{preview.en}</span>}
         </div>
+      )}
+      {text && pinyin && (asPinyin || pinyin.entire) && (
+        <button type="button" onClick={() => { setReadAs(asPinyin ? 'english' : 'pinyin'); setPicks({}); input.current?.focus(); }} className="min-h-11 px-2 text-sm font-semibold text-accent">
+          {asPinyin ? 'This is English, not pinyin' : 'This is pinyin, not English'}
+        </button>
       )}
       {text && choice && (
         <div className="px-2 pb-2">
-          <p className="pb-1 text-sm text-muted">“{choice.word}”: Shift + number or ↑ ↓ to choose. Click another word above to change it.</p>
+          <p className="pb-1 text-sm text-muted">“{choice.word}”: Shift + number or ↑ ↓ to choose. Click another word above to change it.
+            {choice.apart && <button type="button" onClick={() => takeApart(choice)} className="min-h-11 px-2 font-semibold text-accent">Choose each character</button>}
+          </p>
           <ul aria-label={`Chinese for “${choice.word}”`} className="flex max-h-[30dvh] flex-wrap gap-1 overflow-y-auto">
             {choice.options.map((option, i) => (
               <li key={option}>
                 <button
                   type="button"
+                  ref={option === choice.picked ? (button) => button?.scrollIntoView({ block: 'nearest' }) : undefined}
                   aria-pressed={option === choice.picked}
                   onClick={() => pick(option)}
                   className={`flex min-h-11 items-center gap-2 rounded border px-2 ${option === choice.picked ? 'border-accent bg-accent-soft' : 'border-line bg-panel'}`}
                 >
-                  <span className="font-bold text-accent">{i + 1}</span>
+                  {i < 9 && <span className="font-bold text-accent">{i + 1}</span>}
                   <Hanzi text={option} className="pt-1" />
                 </button>
               </li>
@@ -178,11 +205,11 @@ export function Composer({ chatId, name, messages, translators, instant, needsKe
         <textarea
           ref={input}
           aria-label={who === 'me' ? 'What you want to say' : 'What they said'}
-          placeholder={who === 'me' ? 'What you say…' : `What ${name || 'they'} said…`}
+          placeholder={who === 'me' ? 'English, pinyin or 中文…' : `What ${name || 'they'} said…`}
           rows={1}
           value={draft}
-          onChange={(e) => { setDraft(e.target.value); setCursor(e.target.selectionStart); }}
-          onSelect={(e) => setCursor(e.currentTarget.selectionStart)}
+          onChange={(e) => { setDraft(e.target.value); moveTo(e.target.selectionStart); }}
+          onSelect={(e) => moveTo(e.currentTarget.selectionStart)}
           onKeyDown={onKeyDown}
           enterKeyHint="send"
           className="field-sizing-content max-h-32 min-h-11 min-w-0 flex-1 resize-none rounded-3xl border border-line-strong bg-paper px-4 py-2 text-ink"
