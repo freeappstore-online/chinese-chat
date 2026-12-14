@@ -1,4 +1,5 @@
 import { type Choice, type Picks, type Piece, isEnglish, type Words } from './choices';
+import { once } from './once';
 
 type Word = { zh: string; tones: string; cost: number };
 /** Words by how they sound without tones, and the words that often follow each one. */
@@ -14,11 +15,11 @@ const LONGEST = 4;
 const PUNCTUATION: Record<string, string> = { ',': '，', '.': '。', '?': '？', '!': '！', ':': '：', ';': '；' };
 const TONES: Record<string, string> = { '\u0304': '1', '\u0301': '2', '\u030c': '3', '\u0300': '4' };
 
-let loaded: Promise<Sounds> | undefined;
-/** The lists (see scripts/build-sounds.py) load when typing starts. */
-export function loadSounds(): Promise<Sounds> {
-  return (loaded ??= Promise.all([import('./sounds.txt?raw'), import('./pairs.txt?raw')]).then(([a, b]) => parseSounds(a.default, b.default)));
-}
+/** The lists behind typed pinyin (see scripts/build-sounds.py). */
+export const loadSounds = once(async () => {
+  const [sounds, pairs] = await Promise.all([import('./sounds.txt?raw'), import('./pairs.txt?raw')]);
+  return parseSounds(sounds.default, pairs.default);
+});
 
 export function parseSounds(sounds: string, pairs: string): Sounds {
   const lines = (text: string) => text.split('\n').map((line) => line.split('\t') as [string, string]);
@@ -86,17 +87,25 @@ export function readPinyin(sounds: Sounds, words: Words, text: string): Pinyin |
   return { parts: parts.filter((p) => p !== ''), certain: toned || pinyin > other, entire };
 }
 
-const keyOf = (index: number, sound: string) => `${index} ${sound}`;
+/**
+ * Names the syllables from one place to another: how many times the first was said before, then all of them.
+ * So a pick stays with its word when something is typed in front of it.
+ */
+function keyOf(said: Syllable[], from: number, to: number): string {
+  const first = said[from]!.sound;
+  return `${said.slice(0, from).filter((s) => s.sound === first).length} ${soundOf(said, from, to)}`;
+}
 
-/** The likeliest Chinese for syllables in a row, around the words already picked. `first` counts the syllables before them. */
-function convert(sounds: Sounds, said: Syllable[], first: number, picks: Picks): { zh: string; from: number; to: number; options: string[] }[] {
+const soundOf = (said: Syllable[], from: number, to: number) => said.slice(from, to).map((s) => s.sound).join(' ');
+
+/** The likeliest Chinese for syllables in a row, around the words already picked, which `key` names. */
+function convert(sounds: Sounds, said: Syllable[], key: (from: number, to: number) => string, picks: Picks): { zh: string; from: number; to: number; options: string[] }[] {
   type Step = { cost: number; from: number; before: string; options: Word[] };
   const steps: Map<string, Step>[] = [new Map([['^', { cost: 0, from: 0, before: '', options: [] }]])];
-  const soundOf = (from: number, to: number) => said.slice(from, to).map((s) => s.sound).join(' ');
   const pinned: { from: number; to: number; zh: string }[] = [];
   for (let from = 0; from < said.length; from++) {
     for (let to = from + 1; to <= Math.min(said.length, from + LONGEST); to++) {
-      const zh = picks[keyOf(first + from, soundOf(from, to))];
+      const zh = picks[key(from, to)];
       if (zh) pinned.push({ from, to, zh });
     }
   }
@@ -107,7 +116,7 @@ function convert(sounds: Sounds, said: Syllable[], first: number, picks: Picks):
     for (let from = Math.max(0, to - LONGEST); from < to; from++) {
       const pin = pinned.find((p) => p.from < to && from < p.to);
       if (pin && (pin.from !== from || pin.to !== to)) continue;
-      const all = sounds.words.get(soundOf(from, to)) ?? [];
+      const all = sounds.words.get(soundOf(said, from, to)) ?? [];
       const toned = all.filter((w) => said.slice(from, to).every((s, i) => !s.tone || s.tone === w.tones[i]));
       const options = toned.length > 0 || to - from > 1 ? toned : all;
       for (const { zh, cost } of pin ? options.filter((w) => w.zh === pin.zh) : options) {
@@ -134,6 +143,7 @@ function convert(sounds: Sounds, said: Syllable[], first: number, picks: Picks):
 /** The Chinese for typed pinyin, each word with the others that sound the same. */
 export function choosePinyin(sounds: Sounds, { parts }: Pinyin, picks: Picks): Piece[] {
   const pieces: Piece[] = [];
+  const all = parts.filter((part) => typeof part !== 'string');
   let count = 0;
   for (let i = 0; i < parts.length;) {
     const part = parts[i]!;
@@ -150,11 +160,11 @@ export function choosePinyin(sounds: Sounds, { parts }: Pinyin, picks: Picks): P
       if (typeof next !== 'string') said.push(next);
       else if (next.trim()) break;
     }
-    for (const { zh, from, to, options } of convert(sounds, said, count, picks)) {
-      const sound = said.slice(from, to).map((s) => s.sound);
-      const key = keyOf(count + from, sound.join(' '));
-      const choice: Choice = { key, word: sound.join(' '), start: said[from]!.start, end: said[to - 1]!.end, options, picked: zh };
-      if (to - from > 1) choice.apart = Object.fromEntries([...zh].map((character, n) => [keyOf(count + from + n, sound[n]!), character]));
+    const before = count;
+    const key = (from: number, to: number) => keyOf(all, before + from, before + to);
+    for (const { zh, from, to, options } of convert(sounds, said, key, picks)) {
+      const choice: Choice = { key: key(from, to), word: soundOf(said, from, to), start: said[from]!.start, end: said[to - 1]!.end, options, picked: zh };
+      if (to - from > 1) choice.apart = Object.fromEntries([...zh].map((character, n) => [key(from + n, from + n + 1), character]));
       pieces.push({ zh, choice });
     }
     count += said.length;

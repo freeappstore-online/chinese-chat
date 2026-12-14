@@ -1,3 +1,5 @@
+import { once } from './once';
+
 /** English words to Chinese ones, the likeliest first. */
 export type Words = Map<string, string[]>;
 /** Which Chinese word was picked for each choice in the phrase being typed, by its key. */
@@ -19,11 +21,8 @@ export type Piece = { zh: string; choice?: Choice };
 /** As many as there are number keys. */
 const MOST = 9;
 
-let loaded: Promise<Words> | undefined;
-/** The word list (CC-CEDICT, see scripts/build-words.py) loads when typing starts. */
-export function loadWords(): Promise<Words> {
-  return (loaded ??= import('./words.txt?raw').then(({ default: text }) => parseWords(text)));
-}
+/** The word list (CC-CEDICT, see scripts/build-words.py) behind the choices for English. */
+export const loadWords = once(async () => parseWords((await import('./words.txt?raw')).default));
 
 export const parseWords = (text: string): Words => new Map(text.split('\n').map((line) => {
   const [english = '', chinese = ''] = line.split('\t');
@@ -95,6 +94,9 @@ export function chooseWords(words: Words, text: string, zh: string, picks: Picks
   if (at < zh.length) pieces.push({ zh: zh.slice(at) });
   return pieces;
 }
+
+/** The Chinese the pieces make up. */
+export const joined = (pieces: Piece[]) => pieces.map((piece) => piece.zh).join('');
 
 /** The choice for the word the cursor is on, or else the last one before it. */
 export function choiceAt(pieces: Piece[], cursor: number): Choice | undefined {

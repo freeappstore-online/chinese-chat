@@ -10,6 +10,7 @@ export function useListening({ engine, onHeard, onError }: { engine: Engine; onH
   const [mic, setMic] = useState<'off' | 'starting' | 'on'>('off');
   const [partial, setPartial] = useState('');
   const listener = useRef<Listener | null>(null);
+  const muted = useRef(false);
   const mounted = useRef(true);
   // A session outlives renders, so it calls whatever handlers are current.
   const handlers = useRef({ onHeard, onError });
@@ -30,6 +31,7 @@ export function useListening({ engine, onHeard, onError }: { engine: Engine; onH
         onLost: (message) => { stop(); handlers.current.onError(new Error(message)); },
       });
       if (!mounted.current || document.visibilityState === 'hidden') { started.stop(); setMic('off'); return; }
+      started.mute(muted.current); // a phrase may be playing already
       listener.current = started;
       setMic('on');
     } catch (error) {
@@ -61,6 +63,9 @@ export function useListening({ engine, onHeard, onError }: { engine: Engine; onH
     return () => { releaseGuard(); void lock?.then((l) => l?.release()); };
   }, [mic]);
 
-  const mute = useCallback((muted: boolean) => listener.current?.mute(muted), []);
+  const mute = useCallback((silent: boolean) => {
+    muted.current = silent;
+    listener.current?.mute(silent);
+  }, []);
   return { mic, partial, start, stop, mute };
 }

@@ -14,20 +14,16 @@ import { translateQuick } from './quick';
 import { betterVoice, hush, say } from './say';
 import type { Voice } from './settings';
 import { useChats } from './store';
+import { useFollowEnd } from './useFollowEnd';
 import { useListening } from './useListening';
+import { useTranslation } from './useTranslation';
 import { type Translate, useTranslators } from './useTranslators';
-
-/** How near the end the page must be for new messages to keep it there. */
-const NEAR_END_PX = 120;
 
 export function ChatScreen({ chat, onNavigate }: { chat: Chat; onNavigate: (href: string) => void }) {
   const { status, update } = useChats();
   const { id: chatId, name, messages } = chat;
   const { engine, access, needsKey, translators, instant } = useTranslators(chat);
-  const canTranslate = translators.length > 0;
   const toast = useToast();
-  const recent = useRef(messages);
-  recent.current = messages;
 
   const fail = useCallback((error: unknown) => {
     if (error instanceof NeedsKeyError) needsKey();
@@ -38,41 +34,11 @@ export function ChatScreen({ chat, onNavigate }: { chat: Chat; onNavigate: (href
     update(chatId, (chat) => ({ ...chat, messages: chat.messages.map((m) => (m.id === id ? edit(m) : m)) }));
   }, [chatId, update]);
 
-  /** Fills in a saved message's other language. What was typed or heard is already kept if this fails. */
-  const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
-  const complete = useCallback(async (message: Message, runs: Translate[]) => {
-    const said = message.zh || message.en;
-    const before = recent.current.filter((m) => m.at < message.at);
-    let last = message;
-    setPending((ids) => new Set(ids).add(message.id));
-    try {
-      for (const run of runs) {
-        const { zh, en } = await run(message.who, said, before);
-        // Mandarin stays as it was heard or typed, and a message edited meanwhile stays as edited.
-        const next = { zh: message.zh || zh, en };
-        const { zh: oldZh, en: oldEn } = last;
-        change(message.id, (m) => (m.zh === oldZh && m.en === oldEn ? { ...m, ...next } : m));
-        last = { ...last, ...next };
-      }
-    } catch (error) {
-      fail(error);
-    } finally {
-      setPending((ids) => new Set([...ids].filter((id) => id !== message.id)));
-    }
-  }, [change, fail]);
-
+  const { pending, complete } = useTranslation({ messages, translators, change, onError: fail });
   const add = (message: Message, runs: Translate[]) => {
     update(chatId, (chat) => addMessage(chat, message));
     if (runs.length > 0) void complete(message, runs);
   };
-
-  // Every phrase is kept in both languages: ones saved before a translator was running are filled in once it is.
-  const current = useRef(translators);
-  current.current = translators;
-  useEffect(() => {
-    if (!canTranslate) return;
-    for (const m of recent.current) if (!(m.zh && m.en)) void complete(m, current.current);
-  }, [canTranslate, complete]);
 
   // Listening, with what is being said in English too when that costs nothing.
   const { mic, partial, start, stop, mute } = useListening({
@@ -103,29 +69,14 @@ export function ChatScreen({ chat, onNavigate }: { chat: Chat; onNavigate: (href
   const { selection, toggle, clear } = useSelection();
   const selected = messages.find((m) => m.id === selection?.id);
   const selectWord = useCallback((message: Message, at: number) => { if (toggle(message.id, at)) play(message.zh); }, [play, toggle]);
-  const translateAgain = useCallback((message: Message) => void complete(message, current.current), [complete]);
+  const translateAgain = useCallback((message: Message) => void complete(message), [complete]);
 
   /** Where the next typed message goes when it is not the end of the conversation. */
   const [place, setPlace] = useState<{ id: string; side: 'before' | 'after' } | null>(null);
   const anchor = messages.find((m) => m.id === place?.id);
   const input = useRef<HTMLTextAreaElement>(null);
 
-  // Keep the newest words in view, above the composer whatever its height, unless something earlier is being read.
-  const composer = useRef<HTMLDivElement>(null);
-  const [composerHeight, setComposerHeight] = useState(0);
-  const atEnd = useRef(true);
-  useEffect(() => {
-    const observer = new ResizeObserver(() => setComposerHeight(composer.current?.offsetHeight ?? 0));
-    observer.observe(composer.current!);
-    const onScroll = () => {
-      atEnd.current = window.innerHeight + window.scrollY > document.documentElement.scrollHeight - NEAR_END_PX;
-    };
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => { observer.disconnect(); window.removeEventListener('scroll', onScroll); };
-  }, []);
-  useEffect(() => {
-    if (atEnd.current) window.scrollTo({ top: document.documentElement.scrollHeight });
-  }, [messages, partial, partialEn, pending, composerHeight]);
+  const { composer, composerHeight, follow } = useFollowEnd([messages, partial, partialEn, pending]);
 
   return (
     <>
@@ -136,7 +87,7 @@ export function ChatScreen({ chat, onNavigate }: { chat: Chat; onNavigate: (href
         {messages.length === 0 && !partial && (
           <p className="px-6 py-16 text-center text-muted">Type what either of you says, or tap the microphone to hear them.</p>
         )}
-        <Messages messages={messages} pending={pending} canTranslate={canTranslate} selection={selection} onWord={selectWord} onOpen={open} onPlay={play} onTranslate={translateAgain} />
+        <Messages messages={messages} pending={pending} canTranslate={translators.length > 0} selection={selection} onWord={selectWord} onOpen={open} onPlay={play} onTranslate={translateAgain} />
         {partial && (
           <div className="mt-2 flex">
             <Bubble mine={false}>
@@ -148,7 +99,7 @@ export function ChatScreen({ chat, onNavigate }: { chat: Chat; onNavigate: (href
       </div>
 
       <div ref={composer} className="fixed inset-x-0 bottom-0 z-10 md:start-80 md:group-data-[list=right]:start-0 md:group-data-[list=right]:end-80 border-t border-line bg-paper pb-[env(safe-area-inset-bottom)] ps-[env(safe-area-inset-left)] pe-[env(safe-area-inset-right)]">
-        <div className="mx-auto max-w-2xl p-2">
+        <div className="mx-auto max-h-[calc(100dvh-49px)] max-w-2xl overflow-y-auto p-2">
           <Notices engine={engine} access={access} onNavigate={onNavigate} />
           {selected && <Meanings words={splitWords(selected.zh)} at={selection!.at} onClear={clear} />}
           {mic === 'on' && !partial && <p role="status" className="px-2 pb-1 text-sm text-muted">Listening for Mandarin…</p>}
@@ -168,7 +119,7 @@ export function ChatScreen({ chat, onNavigate }: { chat: Chat; onNavigate: (href
             input={input}
             onPlay={play}
             onSend={(who, text, runs) => {
-              if (!anchor) atEnd.current = true;
+              if (!anchor) follow();
               add(draftMessage(who, text, anchor && timeBeside(messages, anchor.id, place!.side)), runs);
               setPlace(null);
             }}
@@ -194,8 +145,9 @@ export function ChatScreen({ chat, onNavigate }: { chat: Chat; onNavigate: (href
           onClose={() => setOpenId(null)}
           onPlay={play}
           onEdit={(edited) => {
+            clear(); // its words may have moved
             change(edited.id, () => edited);
-            if (!(edited.zh && edited.en)) void complete(edited, translators);
+            if (!(edited.zh && edited.en)) void complete(edited);
           }}
           onAddBeside={(side) => {
             setPlace({ id: opened.id, side });

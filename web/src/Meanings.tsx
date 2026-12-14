@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Hanzi } from './Hanzi';
 import { IconButton } from './IconButton';
 import { loadDictionary, meaningOf, phrases } from './dictionary';
-import { translateQuick } from './quick';
+import { quick, translateQuick } from './quick';
 
 /** The words tapped in one phrase, by their places in it. */
 export type Selection = { id: string; at: number[] };
@@ -41,7 +41,8 @@ export function Meanings({ words, at, onClear }: { words: string[]; at: number[]
   useEffect(() => {
     let live = true;
     const [words, at] = JSON.parse(wanted) as [string[], number[]];
-    const translated = (zh: string) => translateQuick(zh).then(({ en }) => en, () => '');
+    // While the translator is still downloading the dictionary answers alone.
+    const translated = async (zh: string) => (quick.get() === 'ready' ? translateQuick(zh).then(({ en }) => en, () => '') : '');
     const find = async (): Promise<Row[]> => {
       const [dictionary, { pinyin }] = await Promise.all([loadDictionary(), import('pinyin-pro')]);
       const syllables = pinyin(words.join(''), { toneType: 'num', v: true, type: 'array' });

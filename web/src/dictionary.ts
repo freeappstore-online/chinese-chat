@@ -1,11 +1,10 @@
+import { once } from './once';
+
 /** Chinese words to what they mean in English, for each way they are said, the main one first. */
 export type Dictionary = Map<string, { said: string; english: string }[]>;
 
-let loaded: Promise<Dictionary> | undefined;
 /** The dictionary (CC-CEDICT, see scripts/build-meanings.py) loads when a word is first tapped. */
-export function loadDictionary(): Promise<Dictionary> {
-  return (loaded ??= import('./meanings.txt?raw').then(({ default: text }) => parseDictionary(text)));
-}
+export const loadDictionary = once(async () => parseDictionary((await import('./meanings.txt?raw')).default));
 
 export const parseDictionary = (text: string): Dictionary => new Map(text.split('\n').map((line) => {
   const [word = '', ...readings] = line.split('\t');

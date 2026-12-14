@@ -24,7 +24,7 @@ export function MessageDialog({ message, onClose, onPlay, onEdit, onAddBeside, o
         <div className="large flex flex-col gap-4">
           {message.zh && <Hanzi text={message.zh} />}
           {message.en && <p className="english">{message.en}</p>}
-          <div className="flex flex-wrap gap-1 border-t border-line pt-2">
+          <div className="flex flex-wrap border-t md:gap-1 border-line pt-2">
             {message.zh && <IconButton name="play" label="Play in Chinese" onClick={() => onPlay(message.zh)} />}
             <IconButton name="edit" label="Edit" onClick={() => setEditing(true)} />
             <IconButton name="above" label="Add a message before this" onClick={() => onAddBeside('before')} />

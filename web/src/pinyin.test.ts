@@ -20,7 +20,8 @@ it('offers what sounds the same and keeps what was picked', () => {
   expect(pieces('wo')[0]!.choice!.options).toContain('握');
   expect(zh('ta hen hao', { '0 ta': '她' })).toBe('她很好');
   const name = pieces('wang li')[0]!.choice!;
-  expect(zh('wang li', { ...name.apart, '0 wang': '王', '1 li': '丽' })).toBe('王丽');
+  expect(zh('wang li', { ...name.apart, '0 wang': '王', '0 li': '丽' })).toBe('王丽');
+  expect(zh('jin tian ta hen hao', { '0 ta': '她' })).toBe('今天她很好'); // typed in front of it later
 });
 
 it('tells pinyin from English', () => {

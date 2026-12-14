@@ -36,18 +36,28 @@ export const Hanzi = memo(function Hanzi({ text, className = '', onWord, selecte
     : [...text].map((origin) => ({ origin, shown: origin }));
 
   let next = 0;
+  /** Each word as a button, kept on one line with the punctuation after it. */
+  const words = (press: (at: number) => void) => {
+    const groups: ReactNode[][] = [];
+    splitWords(text).forEach((word, at) => {
+      const own: ReactNode[] = [];
+      for (let length = 0; length < word.length && next < characters.length; next++) {
+        own.push(characters[next]!.shown);
+        length += characters[next]!.origin.length;
+      }
+      const chosen = !!selected?.includes(at);
+      const shown = isMandarin(word) ? (
+        <button key={at} type="button" aria-label={`What ${word} means`} aria-pressed={chosen} onClick={() => press(at)} className={`rounded ${chosen ? 'bg-accent text-paper [&_rt]:text-paper' : 'hover:bg-line'}`}>{own}</button>
+      ) : <span key={at}>{own}</span>;
+      if (/^\p{P}+$/u.test(word) && groups.length > 0) groups.at(-1)!.push(shown);
+      else groups.push([shown]);
+    });
+    return groups.map((group, i) => (group.length > 1 ? <span key={i} className="whitespace-nowrap">{group}</span> : group));
+  };
+
   return (
     <span lang="zh-CN" className={`chinese ${className}`}>
-      {onWord ? splitWords(text).map((word, at) => {
-        const own: ReactNode[] = [];
-        for (let length = 0; length < word.length && next < characters.length; next++) {
-          own.push(characters[next]!.shown);
-          length += characters[next]!.origin.length;
-        }
-        return isMandarin(word) ? (
-          <button key={at} type="button" aria-label={`What ${word} means`} aria-pressed={!!selected?.includes(at)} onClick={() => onWord(at)} className={`rounded ${selected?.includes(at) ? 'bg-accent text-paper [&_rt]:text-paper' : 'hover:bg-line'}`}>{own}</button>
-        ) : <span key={at}>{own}</span>;
-      }) : characters.map((c) => c.shown)}
+      {onWord ? words(onWord) : characters.map((c) => c.shown)}
     </span>
   );
 });

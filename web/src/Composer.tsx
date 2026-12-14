@@ -1,21 +1,20 @@
 import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { getPreference, removePreference, setPreference } from '@freeappstore/sdk/persist';
 import { NeedsKeyError, type Translation } from './ai';
-import { type Choice, choiceAt, chooseWords, loadWords, splitWords, type Picks, type Piece, type Words } from './choices';
-import { Hanzi } from './Hanzi';
+import { type Choice, choiceAt, chooseWords, joined, loadWords, splitWords, type Picks, type Piece, type Words } from './choices';
 import { Icon } from './Icon';
-import { IconButton } from './IconButton';
 import { Meanings, useSelection } from './Meanings';
-import { choosePinyin, loadSounds, readPinyin, type Sounds } from './pinyin';
 import { isMandarin, type Message, type Speaker } from './model';
+import { choosePinyin, loadSounds, readPinyin, type Sounds } from './pinyin';
+import { Preview } from './Preview';
 import { DRAFTS } from './store';
 import type { Translate } from './useTranslators';
+import { optionFor, WordOptions } from './WordOptions';
 
 /** OpenAI and the bigger model wait for a pause in typing; the browser's translator keeps up with every key. */
 const TYPING_PAUSE_MS = 500;
 const DRAFT = 'draft';
 const isString = (value: unknown): value is string => typeof value === 'string';
-const joined = (pieces: Piece[]) => pieces.map((piece) => piece.zh).join('');
 
 type Props = {
   chatId: string;
@@ -53,10 +52,11 @@ export function Composer({ chatId, name, messages, translators, instant, needsKe
   const [picks, setPicks] = useState<Picks>({});
   const [readAs, setReadAs] = useState<'pinyin' | 'english' | null>(null);
   const typing = !!text;
+  // From the start, not the first key: a short pinyin phrase must not be sent as English before they are here.
   useEffect(() => {
-    if (typing) Promise.all([loadWords(), loadSounds()]).then(([words, sounds]) => setLists({ words, sounds }), () => {});
-    else { setPicks({}); setReadAs(null); }
-  }, [typing]);
+    if (!lists) Promise.all([loadWords(), loadSounds()]).then(([words, sounds]) => setLists({ words, sounds }), () => {});
+  }, [lists, typing]);
+  useEffect(() => { if (!typing) { setPicks({}); setReadAs(null); } }, [typing]);
   const pinyin = useMemo(() => (lists && text && !isMandarin(text) ? readPinyin(lists.sounds, lists.words, text) : undefined), [lists, text]);
   const asPinyin = !!pinyin && (readAs ? readAs === 'pinyin' : pinyin.certain);
   const fromPinyin = useMemo(() => (asPinyin ? choosePinyin(lists!.sounds, pinyin, picks) : null), [asPinyin, lists, picks, pinyin]);
@@ -78,6 +78,8 @@ export function Composer({ chatId, name, messages, translators, instant, needsKe
         if (latest.current?.result === result) setPreview({ text: said, ...translation });
       }, (error: unknown) => {
         if (latest.current?.result === result) latest.current = null; // sending tries again
+        if (stale.signal.aborted) return; // typing went on
+        setPreview(null);
         if (error instanceof NeedsKeyError) needsKey();
       });
     }, instant ? 0 : TYPING_PAUSE_MS);
@@ -104,22 +106,19 @@ export function Composer({ chatId, name, messages, translators, instant, needsKe
   // The words that can be tapped: those with choices, and the ones in between.
   const shown = useMemo<Piece[]>(() => pieces.flatMap((piece) => (piece.choice ? [piece] : splitWords(piece.zh).map((zh) => ({ zh })))), [pieces]);
   const { selection, toggle, clear } = useSelection();
-  useEffect(clear, [clear, text]); // typing moves the words about
+  useEffect(clear, [clear, text, shown.length]); // typing, or taking a word apart, moves the words about
   const choice = pieces.find((p) => p.choice?.key === clicked)?.choice ?? choiceAt(pieces, cursor - indent);
 
-  const pick = (option: string | undefined) => {
-    if (choice && option) setPicks((all) => ({ ...all, [choice.key]: option }));
-    input.current?.focus();
-  };
-  /** Plays the phrase as it would be sent. Selecting more words does not play it again. */
-  const play = () => {
-    onPlay(joined(pieces));
-    input.current?.focus();
+  // On a touch screen this would bring up the keyboard.
+  const focus = () => { if (matchMedia('(pointer: fine)').matches) input.current?.focus(); };
+  const pick = (option: string) => {
+    setPicks((all) => ({ ...all, [choice!.key]: option }));
+    focus();
   };
   const takeApart = ({ key, apart }: Choice) => {
     setPicks(({ [key]: _, ...others }) => ({ ...others, ...apart }));
     setClicked(Object.keys(apart!)[0]!);
-    input.current?.focus();
+    focus();
   };
 
   const send = () => {
@@ -141,78 +140,35 @@ export function Composer({ chatId, name, messages, translators, instant, needsKe
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing || e.ctrlKey || e.metaKey) return;
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); return send(); }
-    if (!choice) return;
-    const { options, picked } = choice;
-    const number = /^Digit([1-9])$/.exec(e.code)?.[1];
-    if (number && (e.altKey || e.shiftKey)) {
-      const option = options[Number(number) - 1];
-      // Shift+1 is an exclamation mark, and the first option is there already unless another was picked.
-      if (!option || (number === '1' && option === picked && !e.altKey)) return;
-      e.preventDefault();
-      pick(option);
-    } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.shiftKey && !e.altKey) {
-      e.preventDefault();
-      pick(options[(options.indexOf(picked) + (e.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length]);
-    }
+    const option = choice && optionFor(e, choice);
+    if (!option) return;
+    e.preventDefault();
+    pick(option);
   };
 
   return (
     <>
-      {text && pieces.length > 0 && (
-        <div className="max-h-[30dvh] overflow-y-auto overscroll-contain px-2 pb-2">
-          {/* Clicking the phrase plays it; on a word, it shows what it means and the choices for it too. The button is for the keyboard. */}
-          <div className="flex cursor-pointer flex-wrap items-end" onClick={play}>
-            {shown.map((piece, i) => (isMandarin(piece.zh) ? (
-              <button
-                key={i}
-                type="button"
-                aria-label={`What ${piece.zh} means${piece.choice ? ` (${piece.choice.word})` : ''}`}
-                aria-pressed={!!selection?.at.includes(i)}
-                onClick={(e) => {
-                  if (selection) { e.stopPropagation(); input.current?.focus(); }
-                  if (piece.choice) setClicked(piece.choice.key);
-                  toggle(DRAFT, i);
-                }}
-                className={`border-b-2 ${selection?.at.includes(i) ? 'bg-accent-soft' : ''} ${!piece.choice ? 'border-transparent' : piece.choice.key === choice?.key ? 'border-accent' : 'border-line-strong'}`}
-              >
-                <Hanzi text={piece.zh} />
-              </button>
-            ) : <Hanzi key={i} text={piece.zh} className="border-b-2 border-transparent" />))}
-            <IconButton name="play" label="Play before sending" onClick={() => {}} />
-          </div>
-          {preview && isMandarin(said) && isMandarin(preview.text) && <span className="english block">{preview.en}</span>}
-        </div>
-      )}
-      {text && selection && <Meanings words={shown.map((piece) => piece.zh)} at={selection.at} onClear={clear} />}
-      {text && pinyin && (asPinyin || pinyin.entire) && (
-        <button type="button" onClick={() => { setReadAs(asPinyin ? 'english' : 'pinyin'); setPicks({}); input.current?.focus(); }} className="min-h-11 px-2 text-sm font-semibold text-accent">
-          {asPinyin ? 'This is English, not pinyin' : 'This is pinyin, not English'}
-        </button>
-      )}
-      {text && choice && (
-        <div className="px-2 pb-2">
-          <p className="pb-1 text-sm text-muted">“{choice.word}”: Shift + number or ↑ ↓ to choose. Click another word above to change it.
-            {choice.apart && <button type="button" onClick={() => takeApart(choice)} className="min-h-11 px-2 font-semibold text-accent">Choose each character</button>}
-          </p>
-          <ul aria-label={`Chinese for “${choice.word}”`} className="flex max-h-[30dvh] flex-wrap gap-1 overflow-y-auto">
-            {choice.options.map((option, i) => (
-              <li key={option}>
-                <button
-                  type="button"
-                  ref={option === choice.picked ? (button) => button?.scrollIntoView({ block: 'nearest' }) : undefined}
-                  aria-pressed={option === choice.picked}
-                  onClick={() => pick(option)}
-                  className={`flex min-h-11 items-center gap-2 rounded border px-2 ${option === choice.picked ? 'border-accent bg-accent-soft' : 'border-line bg-panel'}`}
-                >
-                  {i < 9 && <span className="font-bold text-accent">{i + 1}</span>}
-                  <Hanzi text={option} className="pt-1" />
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); send(); }}>
+      {/* Pressing anything here leaves the cursor, and a phone's keyboard, where they are. */}
+      <div onMouseDown={(e) => e.preventDefault()}>
+        {text && shown.length > 0 && (
+          <Preview
+            words={shown}
+            english={preview && isMandarin(said) && isMandarin(preview.text) ? preview.en : undefined}
+            active={choice?.key}
+            selected={selection?.at ?? []}
+            onWord={(piece, at) => { if (piece.choice) setClicked(piece.choice.key); toggle(DRAFT, at); focus(); }}
+            onPlay={(zh) => { onPlay(zh); focus(); }}
+          />
+        )}
+        {text && selection && <Meanings words={shown.map((piece) => piece.zh)} at={selection.at} onClear={clear} />}
+        {text && pinyin && (asPinyin || pinyin.entire) && (
+          <button type="button" onClick={() => { setReadAs(asPinyin ? 'english' : 'pinyin'); setPicks({}); focus(); }} className="min-h-11 px-2 text-sm font-semibold text-accent">
+            {asPinyin ? 'This is English, not pinyin' : 'This is pinyin, not English'}
+          </button>
+        )}
+        {text && choice && <WordOptions choice={choice} onPick={pick} onTakeApart={takeApart} />}
+      </div>
+      <form className="sticky bottom-0 flex items-end gap-2 bg-paper" onSubmit={(e) => { e.preventDefault(); send(); }}>
         {children}
         <button
           type="button"
@@ -225,7 +181,7 @@ export function Composer({ chatId, name, messages, translators, instant, needsKe
         <textarea
           ref={input}
           aria-label={who === 'me' ? 'What you want to say' : 'What they said'}
-          placeholder={who === 'me' ? 'English, pinyin or 中文…' : `What ${name || 'they'} said…`}
+          placeholder={who === 'me' ? 'English or pinyin…' : `What ${name || 'they'} said…`}
           rows={1}
           value={draft}
           onChange={(e) => { setDraft(e.target.value); moveTo(e.target.selectionStart); }}
