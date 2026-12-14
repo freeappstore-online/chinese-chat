@@ -8,7 +8,7 @@ Talk with people in Chinese: https://chinese-chat.freeappstore.online
 - **Choose words**: while typing English, any word in the Chinese can be changed. Click it, or put the cursor on the English one, then press Shift + its number or the up and down arrows.
 - **Correct**: open a message to edit or delete it, or to add one before or after it.
 - **Listen**: what the other person says in Mandarin is added to the conversation and translated. Other languages, including your own English, are ignored.
-- **Play** a message aloud, or tap it to show it large.
+- **Play** a message aloud, or tap it to show it large. Click the Chinese above the text box to hear a phrase before sending it.
 - Conversations are saved only on the device (IndexedDB).
 
 Free by default, with nothing to set up:

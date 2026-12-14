@@ -160,6 +160,7 @@ export function ChatScreen({ chat, onNavigate }: { chat: Chat; onNavigate: (href
             instant={instant}
             needsKey={needsKey}
             input={input}
+            onPlay={play}
             onSend={(who, text, runs) => {
               if (!anchor) atEnd.current = true;
               add(draftMessage(who, text, anchor && timeBeside(messages, anchor.id, place!.side)), runs);

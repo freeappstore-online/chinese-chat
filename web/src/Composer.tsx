@@ -4,6 +4,7 @@ import { NeedsKeyError, type Translation } from './ai';
 import { type Choice, choiceAt, chooseWords, loadWords, type Picks, type Piece, type Words } from './choices';
 import { Hanzi } from './Hanzi';
 import { Icon } from './Icon';
+import { IconButton } from './IconButton';
 import { choosePinyin, loadSounds, readPinyin, type Sounds } from './pinyin';
 import { isMandarin, type Message, type Speaker } from './model';
 import { DRAFTS } from './store';
@@ -22,6 +23,7 @@ type Props = {
   instant: boolean;
   needsKey: () => void;
   input: RefObject<HTMLTextAreaElement | null>;
+  onPlay: (zh: string) => void;
   /** The microphone button. */
   children: ReactNode;
   /** A phrase to add, and the translators to run on it in turn. */
@@ -29,7 +31,7 @@ type Props = {
 };
 
 /** The text box, with the translation and the words to choose from above it while typing. */
-export function Composer({ chatId, name, messages, translators, instant, needsKey, input, children, onSend }: Props) {
+export function Composer({ chatId, name, messages, translators, instant, needsKey, input, onPlay, children, onSend }: Props) {
   const [draft, setDraft] = useState(() => {
     const saved = getPreference(DRAFTS, chatId, isString);
     return (saved.ok && saved.value) || '';
@@ -103,6 +105,11 @@ export function Composer({ chatId, name, messages, translators, instant, needsKe
     if (choice && option) setPicks((all) => ({ ...all, [choice.key]: option }));
     input.current?.focus();
   };
+  /** Plays the phrase as it would be sent. */
+  const play = () => {
+    onPlay(joined(pieces));
+    input.current?.focus();
+  };
   const takeApart = ({ key, apart }: Choice) => {
     setPicks(({ [key]: _, ...others }) => ({ ...others, ...apart }));
     setClicked(Object.keys(apart!)[0]!);
@@ -147,20 +154,22 @@ export function Composer({ chatId, name, messages, translators, instant, needsKe
     <>
       {text && pieces.length > 0 && (
         <div className="max-h-[30dvh] overflow-y-auto overscroll-contain px-2 pb-2">
-          <p className="flex flex-wrap items-end">
+          {/* Clicking anywhere on the phrase plays it; on a word, it shows the choices for it too. The button is for the keyboard. */}
+          <div className="flex cursor-pointer flex-wrap items-end" onClick={play}>
             {pieces.map((piece, i) => (piece.choice ? (
               <button
                 key={i}
                 type="button"
-                aria-label={`Change ${piece.zh} (${piece.choice.word})`}
+                aria-label={`Play, and change ${piece.zh} (${piece.choice.word})`}
                 aria-pressed={piece.choice.key === choice?.key}
-                onClick={() => { setClicked(piece.choice!.key); input.current?.focus(); }}
+                onClick={() => setClicked(piece.choice!.key)}
                 className={`border-b-2 ${piece.choice.key === choice?.key ? 'border-accent bg-accent-soft' : 'border-line-strong'}`}
               >
                 <Hanzi text={piece.zh} />
               </button>
             ) : <Hanzi key={i} text={piece.zh} className="border-b-2 border-transparent" />))}
-          </p>
+            <IconButton name="play" label="Play before sending" onClick={() => {}} />
+          </div>
           {preview && isMandarin(said) && isMandarin(preview.text) && <span className="english block">{preview.en}</span>}
         </div>
       )}
