@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { ConfirmDialog, type SettingDefinition, Shell, Spinner } from '@freeappstore/sdk/ui';
+import { type ReactNode, useEffect, useState } from 'react';
+import { ConfirmDialog, type SettingDefinition, Shell, Spinner, useSetting } from '@freeappstore/sdk/ui';
 import { ChatList } from './ChatList';
 import { ChatScreen } from './ChatScreen';
 import { fas } from './fas';
@@ -7,7 +7,7 @@ import { FONT_SETTINGS, Fonts } from './fonts';
 import { IconButton } from './IconButton';
 import { chatTitle, findPerson, type Person } from './model';
 import { PersonForm } from './PersonForm';
-import type { Engine, Voice } from './settings';
+import type { Engine, ListSide, Voice } from './settings';
 import { ChatsProvider, useChats } from './store';
 import { UpdateBar } from './UpdateBar';
 
@@ -35,6 +35,17 @@ const SETTINGS: SettingDefinition[] = [
     options: [
       { value: 'device' satisfies Voice, label: 'This device’s voice' },
       { value: 'better' satisfies Voice, label: 'Better voice' },
+    ],
+  },
+  {
+    key: 'list',
+    type: 'select',
+    label: 'List of people',
+    default: 'left' satisfies ListSide,
+    description: 'Which side of the conversation it is on. On a phone they are separate screens.',
+    options: [
+      { value: 'left' satisfies ListSide, label: 'On the left' },
+      { value: 'right' satisfies ListSide, label: 'On the right' },
     ],
   },
   ...FONT_SETTINGS,
@@ -107,9 +118,9 @@ function Screens() {
       )}
     >
       <Fonts />
-      <div className="md:flex">
+      <Panes>
         {/* On a computer everyone stays listed beside the open conversation; on a phone it is one or the other. */}
-        <aside aria-label="Conversations" className={`md:sticky md:top-[49px] md:block md:h-[calc(100dvh-49px)] md:w-80 md:shrink-0 md:overflow-y-auto md:border-e md:border-line ${chatId ? 'hidden' : ''}`}>
+        <aside aria-label="Conversations" className={`md:sticky md:top-[49px] md:block md:h-[calc(100dvh-49px)] md:w-80 md:shrink-0 md:overflow-y-auto md:border-line md:border-e md:group-data-[list=right]:order-last md:group-data-[list=right]:border-s md:group-data-[list=right]:border-e-0 ${chatId ? 'hidden' : ''}`}>
           <ChatList openId={chatId} onOpen={open} onNew={() => setForm('new')} />
         </aside>
         <div className="min-w-0 flex-1">
@@ -120,7 +131,7 @@ function Screens() {
             </>
           )}
         </div>
-      </div>
+      </Panes>
       {form && <PersonForm person={form === 'edit' ? chat ?? {} : undefined} onSave={savePerson} onClose={() => setForm(null)} />}
       <ConfirmDialog
         open={deleting}
@@ -133,4 +144,10 @@ function Screens() {
       />
     </Shell>
   );
+}
+
+/** The list of people and the conversation. Inside the shell, which is what provides the settings. */
+function Panes({ children }: { children: ReactNode }) {
+  const [list] = useSetting<ListSide>('list');
+  return <div data-list={list} className="group md:flex">{children}</div>;
 }
