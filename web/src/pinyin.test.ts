@@ -40,6 +40,7 @@ it('picks the option a number names, for the word typed since the last number', 
   expect(zh('ta2 hen hao')).toBe(`${options('ta')[1]}很好`);
   expect(zh('ta2', { '0 ta': '他' })).toBe('他'); // picked from the list since
   expect(read('hai3')?.certain).toBe(true);
+  expect(zh('ni jin5 tian mei')).toBe('你今天没'); // the picked word can start a longer one
 });
 
 it('suggests what comes next, typed as pinyin with a number', () => {

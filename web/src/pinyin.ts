@@ -144,10 +144,11 @@ function convert(sounds: Sounds, said: Syllable[], key: (from: number, to: numbe
     const here = new Map<string, Step>();
     steps.push(here);
     for (let from = Math.max(0, to - LONGEST); from < to; from++) {
-      const pin = pinned.find((p) => p.from < to && from < p.to);
-      if (pin && (pin.from !== from || pin.to !== to)) continue;
+      const [pin, other] = pinned.filter((p) => p.from < to && from < p.to);
+      // A picked word may start a longer one (jin5 tian: 今天), so what is typed after it reads as it would without the pick.
+      if (other || (pin && (pin.from !== from || pin.to > to))) continue;
       const options = optionsFor(from, to);
-      for (const { zh, cost } of pin ? options.filter((w) => w.zh === pin.zh) : options) {
+      for (const { zh, cost } of pin ? options.filter((w) => w.zh.startsWith(pin.zh)) : options) {
         for (const [before, step] of steps[from]!) {
           const total = step.cost + Math.min(cost + UNSEEN, (sounds.after.get(before)?.get(zh) ?? Infinity) + 1);
           if (total < (here.get(zh)?.cost ?? Infinity)) here.set(zh, { cost: total, from, before, options });
