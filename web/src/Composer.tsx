@@ -184,7 +184,7 @@ export function Composer({ chatId, name, messages, translators, instant, needsKe
             onPlay={(zh) => { onPlay(zh); focus(); }}
           />
         )}
-        {text && selection && <Meanings words={shown.map((piece) => piece.zh)} at={selection.at} onClear={clear} />}
+        {text && selection && <Meanings words={shown.map((piece) => piece.zh)} at={selection.at} onPlay={(zh) => { onPlay(zh); focus(); }} onClear={clear} />}
         {text && pinyin && (asPinyin || pinyin.entire) && (
           <button type="button" onClick={() => { setReadAs(asPinyin ? 'english' : 'pinyin'); setPicks({}); focus(); }} className="min-h-11 px-2 text-sm font-semibold text-accent">
             {asPinyin ? 'This is English, not pinyin' : 'This is pinyin, not English'}

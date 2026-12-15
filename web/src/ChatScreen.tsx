@@ -104,7 +104,7 @@ export function ChatScreen({ chat, onNavigate }: { chat: Chat; onNavigate: (href
       <div ref={composer} className="fixed inset-x-0 bottom-0 z-10 md:start-80 md:group-data-[list=right]:start-0 md:group-data-[list=right]:end-80 border-t border-line bg-paper pb-[env(safe-area-inset-bottom)] ps-[env(safe-area-inset-left)] pe-[env(safe-area-inset-right)]">
         <div className="mx-auto max-h-[calc(100dvh-49px)] max-w-2xl overflow-y-auto p-2">
           <Notices engine={engine} access={access} onNavigate={onNavigate} />
-          {selected && <Meanings words={splitWords(selected.zh)} at={selection!.at} onClear={clear} />}
+          {selected && <Meanings words={splitWords(selected.zh)} at={selection!.at} onPlay={play} onClear={clear} />}
           {mic === 'on' && !partial && <p role="status" className="px-2 pb-1 text-sm text-muted">Listening for Mandarin…</p>}
           {(editing || anchor) && (
             <p className="flex items-center gap-2 px-2 text-sm text-muted">

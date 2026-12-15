@@ -34,8 +34,8 @@ export function useSelection() {
 
 type Row = { zh: string; en: string };
 
-/** What the selected words mean: each by itself, and those next to each other together. */
-export function Meanings({ words, at, onClear }: { words: string[]; at: number[]; onClear: () => void }) {
+/** What the selected words mean: each by itself, and those next to each other together. Each can be played. */
+export function Meanings({ words, at, onPlay, onClear }: { words: string[]; at: number[]; onPlay: (zh: string) => void; onClear: () => void }) {
   const [rows, setRows] = useState<Row[]>([]);
   const wanted = JSON.stringify([words, at]);
   useEffect(() => {
@@ -60,10 +60,11 @@ export function Meanings({ words, at, onClear }: { words: string[]; at: number[]
 
   return (
     <div role="status" className="my-1 flex items-start gap-2 rounded border border-line bg-panel ps-3">
-      <dl className="grid max-h-[30dvh] min-w-0 flex-1 grid-cols-[auto_1fr] items-end gap-x-3 overflow-y-auto py-1 [--chinese-size:22px]">
+      <dl className="grid max-h-[30dvh] min-w-0 flex-1 grid-cols-[auto_auto_1fr] items-center gap-x-3 overflow-y-auto py-1 [--chinese-size:22px]">
         {rows.map(({ zh, en }, i) => (
           <div key={i} className="contents">
             <dt><Hanzi text={zh} /></dt>
+            <dd>{zh && <IconButton name="play" label={`Play ${zh}`} onClick={() => onPlay(zh)} />}</dd>
             <dd className="english pb-1">{en || 'No meaning found.'}</dd>
           </div>
         ))}
