@@ -201,7 +201,8 @@ export function Composer({ chatId, name, messages, translators, instant, needsKe
           type="button"
           aria-label={`Typing for ${who === 'me' ? 'me' : 'them'}. Switch.`}
           onClick={() => setWho(who === 'me' ? 'them' : 'me')}
-          className={`h-11 w-20 shrink-0 rounded-full text-sm font-bold ${who === 'me' ? 'bg-accent-soft' : 'border border-line-strong bg-panel'}`}
+          // On a phone there is no room for it: a new message is mine, and its menu changes who said it.
+          className={`h-11 w-20 shrink-0 rounded-full text-sm font-bold max-md:hidden ${who === 'me' ? 'bg-accent-soft' : 'border border-line-strong bg-panel'}`}
         >
           <span className="block truncate px-2">{who === 'me' ? 'Me' : name || 'Them'}</span>
         </button>
@@ -215,7 +216,7 @@ export function Composer({ chatId, name, messages, translators, instant, needsKe
           onSelect={(e) => moveTo(e.currentTarget.selectionStart)}
           onKeyDown={onKeyDown}
           enterKeyHint="send"
-          className="field-sizing-content max-h-32 min-h-11 min-w-0 flex-1 resize-none rounded-3xl border border-line-strong bg-paper px-4 py-2 text-ink"
+          className="field-sizing-content max-h-32 min-h-11 min-w-0 flex-1 resize-none rounded-3xl border border-line-strong bg-paper px-4 py-2 text-ink max-md:max-h-[40dvh] max-md:min-h-20 max-md:rounded-2xl"
         />
         <button type="submit" aria-label={editing ? 'Save' : 'Send'} disabled={!text} className="grid size-11 shrink-0 place-items-center rounded-full bg-accent text-paper disabled:opacity-40">
           <Icon name={editing ? 'check' : 'send'} />
