@@ -21,7 +21,8 @@ import { type Translate, useTranslators } from './useTranslators';
 
 export function ChatScreen({ chat, onNavigate }: { chat: Chat; onNavigate: (href: string) => void }) {
   const { status, update } = useChats();
-  const { id: chatId, name, messages } = chat;
+  const { id: chatId, messages } = chat;
+  const name = chat.name || chat.nameZh;
   const { engine, access, needsKey, translators, instant } = useTranslators(chat);
   const toast = useToast();
 

@@ -6,9 +6,9 @@ import { onDevice } from './on-device';
 export const local = onDevice<string, string>(() => new Worker(new URL('./local.worker.ts', import.meta.url), { type: 'module' }));
 
 /** Hy-MT3's own prompts: the plain one, or the one that takes the conversation as background. */
-export function localPrompt(text: string, recent: Message[], { name, about }: Person): string {
+export function localPrompt(text: string, recent: Message[], { name, nameZh, about }: Person): string {
   const target = isMandarin(text) ? '英语' : '中文';
-  const who = [name, about].filter(Boolean).join('，');
+  const who = [name, nameZh, about].filter(Boolean).join('，');
   const background = [who && `对方：${who}`, ...recent.slice(-4).map((m) => m.zh || m.en)].filter(Boolean).join('\n');
   return background
     ? `【背景信息】\n${background}\n\n请结合背景信息将以下文本翻译为${target}。\n\n【待翻译文本】\n${text}`

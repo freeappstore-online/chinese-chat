@@ -80,7 +80,7 @@ function Screens() {
   const savePerson = (person: Person) => {
     setForm(null);
     if (form === 'edit') return update(chatId!, (current) => ({ ...current, ...person }));
-    const known = findPerson(chats, person.name!);
+    const known = findPerson(chats, person.name || person.nameZh!);
     // Starting again with someone already known keeps their details, apart from a newly written note.
     if (known && person.about) update(known.id, (current) => ({ ...current, about: person.about }));
     open(known?.id ?? create(person));

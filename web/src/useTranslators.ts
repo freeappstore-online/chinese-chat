@@ -10,7 +10,7 @@ import type { Engine } from './settings';
 export type Translate = (who: Speaker, text: string, before: Message[], signal?: AbortSignal) => Promise<Translation>;
 
 /** The translators that can be used right now, quickest first: each later one improves on the one before. */
-export function useTranslators({ name, about }: Person) {
+export function useTranslators({ name, nameZh, about }: Person) {
   const [engine] = useSetting<Engine>('engine');
   const { access, needsKey } = useAccess();
   const quickReady = quick.use() === 'ready';
@@ -28,12 +28,12 @@ export function useTranslators({ name, about }: Person) {
   }, [engine, quickReady]);
 
   const translators = useMemo<Translate[]>(() => {
-    if (engine === 'openai') return access === 'ok' ? [(who, text, before, signal) => translate(who, text, before, { name, about }, signal)] : [];
+    if (engine === 'openai') return access === 'ok' ? [(who, text, before, signal) => translate(who, text, before, { name, nameZh, about }, signal)] : [];
     const list: Translate[] = [];
     if (quickReady) list.push((_, text, __, signal) => translateQuick(text, signal));
-    if (engine === 'better' && localReady) list.push((_, text, before, signal) => translateLocal(text, before, { name, about }, signal));
+    if (engine === 'better' && localReady) list.push((_, text, before, signal) => translateLocal(text, before, { name, nameZh, about }, signal));
     return list;
-  }, [about, access, engine, localReady, name, quickReady]);
+  }, [about, access, engine, localReady, name, nameZh, quickReady]);
 
   /** Whether the first translator costs nothing and keeps up with every key. */
   return { engine, access, needsKey, translators, instant: engine !== 'openai' && quickReady };

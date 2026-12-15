@@ -22,7 +22,7 @@ async function openai(path: string, body: unknown, signal?: AbortSignal) {
 }
 
 const INSTRUCTIONS = `You interpret a live conversation between "me" (an English speaker) and "them" (a Mandarin speaker).
-The user message is JSON: "person" is who "them" is, when known, for names and tone; "recent" is what was said just before, for context only; "text" is what "who" says now.
+The user message is JSON: "person" is who "them" is, when known, for names and tone (use their name as given in each language); "recent" is what was said just before, for context only; "text" is what "who" says now.
 Return "text" in both languages.
 - zh: natural, polite, spoken Mandarin in Simplified Chinese, as a native speaker would say it. No pinyin.
 - en: natural, plain English.
