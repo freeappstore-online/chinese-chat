@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Hanzi } from './Hanzi';
 import { IconButton } from './IconButton';
 import { loadDictionary, meaningOf, phrases } from './dictionary';
-import { quick, translateQuick } from './quick';
+import { useFreeTranslate } from './useTranslators';
 
 /** The words tapped in one phrase, by their places in it. */
 export type Selection = { id: string; at: number[] };
@@ -37,12 +37,13 @@ type Row = { zh: string; en: string };
 /** What the selected words mean: each by itself, and those next to each other together. Each can be played. */
 export function Meanings({ words, at, onPlay, onClear }: { words: string[]; at: number[]; onPlay: (zh: string) => void; onClear: () => void }) {
   const [rows, setRows] = useState<Row[]>([]);
+  const translateFree = useFreeTranslate();
   const wanted = JSON.stringify([words, at]);
   useEffect(() => {
     let live = true;
     const [words, at] = JSON.parse(wanted) as [string[], number[]];
     // While the translator is still downloading the dictionary answers alone.
-    const translated = async (zh: string) => (quick.get() === 'ready' ? translateQuick(zh).then(({ en }) => en, () => '') : '');
+    const translated = async (zh: string) => (translateFree ? translateFree(zh).then(({ en }) => en, () => '') : '');
     const find = async (): Promise<Row[]> => {
       const [dictionary, { pinyin }] = await Promise.all([loadDictionary(), import('pinyin-pro')]);
       const syllables = pinyin(words.join(''), { toneType: 'num', v: true, type: 'array' });
@@ -56,7 +57,7 @@ export function Meanings({ words, at, onPlay, onClear }: { words: string[]; at: 
     };
     find().then((found) => { if (live) setRows(found); }, () => { if (live) setRows([{ zh: '', en: 'The dictionary could not be loaded.' }]); });
     return () => { live = false; };
-  }, [wanted]);
+  }, [translateFree, wanted]);
 
   return (
     <div role="status" className="my-1 flex items-start gap-2 rounded border border-line bg-panel ps-3">

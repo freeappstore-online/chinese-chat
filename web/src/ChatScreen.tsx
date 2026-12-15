@@ -10,14 +10,13 @@ import { Meanings, useSelection } from './Meanings';
 import { Bubble, Messages } from './Messages';
 import { addMessage, type Chat, chatTitle, draftMessage, type Message, timeBeside } from './model';
 import { Notices } from './Notices';
-import { translateQuick } from './quick';
 import { betterVoice, hush, say } from './say';
 import type { Voice } from './settings';
 import { useChats } from './store';
 import { useFollowEnd } from './useFollowEnd';
 import { useListening } from './useListening';
 import { useTranslation } from './useTranslation';
-import { type Translate, useTranslators } from './useTranslators';
+import { type Translate, useFreeTranslate, useTranslators } from './useTranslators';
 
 export function ChatScreen({ chat, onNavigate }: { chat: Chat; onNavigate: (href: string) => void }) {
   const { status, update } = useChats();
@@ -48,12 +47,16 @@ export function ChatScreen({ chat, onNavigate }: { chat: Chat; onNavigate: (href
     onError: fail,
   });
   const [partialEn, setPartialEn] = useState('');
+  const translateFree = useFreeTranslate();
   useEffect(() => {
-    if (!partial || !instant) return setPartialEn('');
+    if (!partial || !translateFree) return setPartialEn('');
     const stale = new AbortController();
-    translateQuick(partial, stale.signal).then(({ en }) => { if (!stale.signal.aborted) setPartialEn(en); }, () => {});
-    return () => stale.abort();
-  }, [instant, partial]);
+    // Google and the translator on this device wait for a pause, not every word heard.
+    const timer = setTimeout(() => {
+      translateFree(partial, stale.signal).then(({ en }) => { if (!stale.signal.aborted) setPartialEn(en); }, () => {});
+    }, instant ? 0 : 500);
+    return () => { clearTimeout(timer); stale.abort(); };
+  }, [instant, partial, translateFree]);
 
   const [voice] = useSetting<Voice>('voice');
   useEffect(() => { if (voice === 'better') betterVoice.load({ auto: true }).catch(() => {}); }, [voice]); // Notices shows why not

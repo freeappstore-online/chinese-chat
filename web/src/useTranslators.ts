@@ -48,3 +48,17 @@ export function useTranslators({ name, nameZh, about }: Person) {
   /** Whether the first translator costs nothing and keeps up with every key. */
   return { engine, access, needsKey, translators, instant: (engine === 'quick' || engine === 'better') && quickReady };
 }
+
+/**
+ * The free translator that works now, for the extras (a name, a selected phrase, what is being heard):
+ * the browser's, Google when chosen, or the one on this device. Never OpenAI, which costs.
+ */
+export function useFreeTranslate(): ((text: string, signal?: AbortSignal) => Promise<Translation>) | undefined {
+  const [engine] = useSetting<Engine>('engine');
+  const quickReady = quick.use() === 'ready';
+  const smallReady = small.use().status === 'ready';
+  if (quickReady) return translateQuick;
+  if (engine === 'google') return translateGoogle;
+  if (smallReady) return translateSmall;
+  return undefined;
+}

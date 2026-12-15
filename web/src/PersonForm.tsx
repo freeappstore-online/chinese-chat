@@ -4,7 +4,7 @@ import { joined, loadWords, type Picks, type Piece, type Words } from './choices
 import { Hanzi } from './Hanzi';
 import { isMandarin, type Person } from './model';
 import { choosePinyin, loadSounds, readPinyin, type Sounds } from './pinyin';
-import { quick, translateQuick } from './quick';
+import { useFreeTranslate } from './useTranslators';
 import { optionFor, WordOptions } from './WordOptions';
 
 const FIELD = 'min-h-11 w-full rounded border border-line-strong bg-paper px-3 py-2 text-ink';
@@ -27,6 +27,12 @@ async function inPinyin(zh: string): Promise<string> {
 }
 
 /** Asks who a conversation is with. Mount it per use, so it starts from the current details. */
+/**
+ * The name in a translated "My name is …": said in a sentence, a name is written as it sounds
+ * (Grace: 格蕾丝), not translated as a word (优雅).
+ */
+const nameIn = (zh: string) => /^(?:我叫|我的名字是|我名叫)(.+?)[。.]?$/u.exec(zh.trim())?.[1]?.trim() ?? '';
+
 export function PersonForm({ person, onSave, onClose }: { person?: Person; onSave: (person: Person) => void; onClose: () => void }) {
   const [name, setName] = useState(person?.name ?? '');
   const [nameZh, setNameZh] = useState(person?.nameZh ?? '');
@@ -52,6 +58,7 @@ export function PersonForm({ person, onSave, onClose }: { person?: Person; onSav
 
   // A name that is not pinyin (Serge) is translated, and the English name is the pinyin of the Chinese one.
   // Each kept with the name it is for, so that one for a name since changed is never shown or saved.
+  const translateFree = useFreeTranslate();
   const [translated, setTranslated] = useState({ from: '', to: '' });
   const [romanised, setRomanised] = useState({ from: '', to: '' });
   const translate = lists && source && !characters ? source : '';
@@ -59,11 +66,11 @@ export function PersonForm({ person, onSave, onClose }: { person?: Person; onSav
   useEffect(() => {
     let live = true;
     const timer = setTimeout(() => {
-      if (translate && quick.get() === 'ready') translateQuick(translate).then(({ zh }) => { if (live) setTranslated({ from: translate, to: zh }); }, () => {});
+      if (translate && translateFree) translateFree(`My name is ${translate}.`).then(({ zh }) => { if (live) setTranslated({ from: translate, to: nameIn(zh) }); }, () => {});
       if (romanise) inPinyin(romanise).then((en) => { if (live) setRomanised({ from: romanise, to: en }); }, () => {});
     }, 300);
     return () => { live = false; clearTimeout(timer); };
-  }, [romanise, translate]);
+  }, [romanise, translate, translateFree]);
   const suggestedZh = characters ? joined(characters) : translate && translated.from === translate ? translated.to : '';
   const suggestedName = romanise && romanised.from === romanise ? romanised.to : '';
 
