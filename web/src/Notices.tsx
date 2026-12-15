@@ -26,11 +26,10 @@ export function Notices({ engine, access, onNavigate }: { engine: Engine; access
           <a href={fas.keys.manageUrl('openai')} target="_blank" rel="noopener noreferrer" className="font-semibold text-accent underline">Add it or allow this app</a>, then come back.
         </p>
       )}
-      {engine !== 'openai' && quickState === 'unsupported' && <Note>For free translation, open this app in Chrome or Edge on a computer.</Note>}
-      {engine !== 'openai' && quickState === 'downloading' && <Note>Getting the translator ready, the first time only. Your phrases are saved and will be translated in a minute or two.</Note>}
-      {engine === 'better' && <Progress of="the better translator" state={localState} />}
-      {voice === 'better' && <Progress of="the better voice" state={voiceState} />}
-      <Progress of="speech recognition" state={speechState} />
+      {engine !== 'openai' && quickState === 'downloading' && <Note>Getting the translator ready…</Note>}
+      {engine === 'better' && <Progress of="Better translator" state={localState} />}
+      {voice === 'better' && <Progress of="Better voice" state={voiceState} />}
+      <Progress of="Speech recognition" state={speechState} />
     </>
   );
 }
@@ -40,5 +39,5 @@ const Note = ({ children }: { children: ReactNode }) => <p role="status" classNa
 /** A model on its way. One that can't start says so in Settings > Models, not here: the app carries on without it. */
 function Progress({ of, state }: { of: string; state: ModelState }) {
   if (state.status !== 'loading') return null;
-  return <Note>{state.percent < 100 ? `Getting ${of} ready: ${state.percent}%` : `Starting ${of}…`}</Note>;
+  return <Note>{state.percent < 100 ? `${of}: ${state.percent}%` : `${of}: starting…`}</Note>;
 }
