@@ -23,7 +23,7 @@ export function Models() {
   };
   return (
     <section aria-labelledby="models-heading" className="mb-4 rounded border border-line bg-panel p-5">
-      <h2 id="models-heading" className="mb-1 text-[0.9rem] font-bold text-ink [font-family:inherit]">Models on this device</h2>
+      <h2 id="models-heading" className="mb-1 text-[0.9rem] font-bold text-ink">Models on this device</h2>
       <p className="mb-4 text-sm text-muted">Downloaded once and kept, so they also work offline. What they hear and read stays on this device.</p>
       <ul className="mb-4 flex flex-col gap-4">
         {MODELS.map((m) => <Row key={m.name} {...m} />)}
