@@ -1,4 +1,5 @@
 import type { Handlers, Listener } from './listen';
+import { isMandarin } from './model';
 import { SPEECH_CACHE } from './model-worker';
 import { onDevice } from './on-device';
 import type { Heard } from './speech.worker';
@@ -37,6 +38,8 @@ export async function hear({ onPartial, onFinal, onLost }: Handlers): Promise<Li
   let recognised = 0;
   let busy = false;
   let closed = false;
+  /** The words shown for this turn so far, kept if the whole turn comes back with nothing. */
+  let shown = '';
 
   const close = () => {
     if (closed) return;
@@ -45,16 +48,20 @@ export async function hear({ onPartial, onFinal, onLost }: Handlers): Promise<Li
     void audio.close();
   };
   const lost = (error: Error) => { if (!closed) { close(); onPartial(''); onLost(error.message); } };
-  const mandarin = ({ text, language }: Heard) => (language === 'zh' ? text : '');
+  // SenseVoice's language guess is not to be trusted for a whole phrase: a learner's or a phone's Mandarin can
+  // come back tagged as Cantonese while every character is right. Only English is the user's own voice.
+  const mandarin = ({ text, language }: Heard) => (language !== 'en' && isMandarin(text) ? text : '');
 
   const finish = () => {
     const turn = blocks;
     const at = began;
+    const before = shown;
     blocks = [];
     recognised = 0;
+    shown = '';
     recognise(turn).then((heard) => {
       if (!blocks.length || !turns.talking) onPartial('');
-      const text = mandarin(heard);
+      const text = mandarin(heard) || before;
       if (text) onFinal(text, at);
     }, lost);
   };
@@ -86,7 +93,9 @@ export async function hear({ onPartial, onFinal, onLost }: Handlers): Promise<Li
     const turn = began;
     recognise(blocks).then((heard) => {
       busy = false;
-      if (!closed && turns.talking && turn === began) onPartial(mandarin(heard));
+      const text = mandarin(heard);
+      // Words already shown stay until there are others: nothing new is no reason to take them away.
+      if (!closed && turns.talking && turn === began && text) onPartial((shown = text));
     }, lost);
   };
   stream.getAudioTracks()[0]!.onended = () => lost(new Error('The microphone was turned off.'));
