@@ -14,7 +14,7 @@ import type { Engine, ListSide, Voice } from './settings';
 import { ChatsProvider, useChats } from './store';
 import { UpdateBar } from './UpdateBar';
 
-const ABOUT = 'Chinese Chat helps you talk with people in Chinese. Conversations are saved only on this device. What you type, and what the microphone hears while listening is on, is sent to OpenAI only if you choose OpenAI in Settings, with your own key. Otherwise everything stays on this device. Speech recognition is by SenseVoice from FunAudioLLM; on-device translation is by Opus-MT from Helsinki-NLP and, the better one, Tencent Hy-MT3 and the better voice is Kokoro (all Apache 2.0). Word choices and meanings are from CC-CEDICT and wordfreq (CC BY-SA 4.0), and Tatoeba sentences (CC BY 2.0).';
+const ABOUT = 'Chinese Chat helps you talk with people in Chinese. Conversations are saved only on this device. What you type, and what the microphone hears while listening is on, is sent to Google only if you choose Google in Settings, or to OpenAI only if you choose OpenAI, with your own key. Otherwise everything stays on this device. Speech recognition is by SenseVoice from FunAudioLLM; on-device translation is by Opus-MT from Helsinki-NLP and, the better one, Tencent Hy-MT3 and the better voice is Kokoro (all Apache 2.0). Word choices and meanings are from CC-CEDICT and wordfreq (CC BY-SA 4.0), and Tatoeba sentences (CC BY 2.0).';
 
 /** Settings is the app's own page, so that it can hold the models. */
 const SETTINGS_PATH = '/settings';
@@ -25,11 +25,12 @@ const SETTINGS: SettingDefinition[] = [
     type: 'select',
     label: 'Translation and listening',
     default: 'quick' satisfies Engine,
-    description: `The free choices run on this device, and nothing you say leaves it. Instant translation needs Chrome or Edge on a computer; elsewhere a 226 MB translator downloads once and translates after a pause in typing.${phone ? '' : ' “Better” downloads 1.1 GB once, refines each phrase after a few seconds and needs a computer too.'} OpenAI is paid and uses your own key.`,
+    description: `The free choices run on this device, and nothing you say leaves it. Instant translation needs Chrome or Edge on a computer; elsewhere a 226 MB translator downloads once and translates after a pause in typing.${phone ? '' : ' “Better” downloads 1.1 GB once, refines each phrase after a few seconds and needs a computer too.'} Google is free and good on any device, but what you type and what is heard goes to Google to be translated. OpenAI is paid and uses your own key.`,
     // The better translator is more than a phone can hold, so a phone is not offered it.
     options: [
-      { value: 'quick' satisfies Engine, label: supported ? 'Free: instant' : 'Free' },
+      { value: 'quick' satisfies Engine, label: supported ? 'Free: instant' : 'Free: on this device' },
       ...(phone ? [] : [{ value: 'better' satisfies Engine, label: 'Free: instant, then better' }]),
+      { value: 'google' satisfies Engine, label: 'Free: Google (online)' },
       { value: 'openai' satisfies Engine, label: 'OpenAI with my own key' },
     ],
   },

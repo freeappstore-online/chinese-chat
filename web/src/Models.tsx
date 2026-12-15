@@ -10,7 +10,7 @@ type Model = { load: () => Promise<void>; stored: () => Promise<boolean>; remove
 
 const MODELS: { model: Model; name: string; size: string; what: string }[] = [
   // Only where the browser has no translator of its own.
-  ...(supported ? [] : [{ model: small, name: 'Translator', size: '226 MB', what: 'Translates for free, on this device, when OpenAI is not chosen.' }]),
+  ...(supported ? [] : [{ model: small, name: 'Translator', size: '226 MB', what: 'Translates for free, on this device, when that is chosen above.' }]),
   { model: speech, name: 'Speech recognition', size: '240 MB', what: 'Hears Mandarin when the microphone is on and translation is free.' },
   { model: betterVoice, name: 'Better voice', size: '127 MB', what: 'Reads Chinese aloud when Voice is set to the better one.' },
   // Too big for a phone, so not listed there.

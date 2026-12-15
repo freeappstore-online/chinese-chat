@@ -28,8 +28,8 @@ export function Notices({ engine, access, onNavigate }: { engine: Engine; access
           <a href={fas.keys.manageUrl('openai')} target="_blank" rel="noopener noreferrer" className="font-semibold text-accent underline">Add it or allow this app</a>, then come back.
         </p>
       )}
-      {engine !== 'openai' && quickState === 'downloading' && <Note>Getting the translator ready…</Note>}
-      {engine !== 'openai' && !supported && <Progress of="Translator" state={smallState} />}
+      {(engine === 'quick' || engine === 'better') && quickState === 'downloading' && <Note>Getting the translator ready…</Note>}
+      {(engine === 'quick' || engine === 'better') && !supported && <Progress of="Translator" state={smallState} />}
       {engine === 'better' && <Progress of="Better translator" state={localState} />}
       {voice === 'better' && <Progress of="Better voice" state={voiceState} />}
       <Progress of="Speech recognition" state={speechState} />
