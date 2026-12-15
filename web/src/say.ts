@@ -1,3 +1,4 @@
+import { TRANSFORMERS_CACHE, VOICE_CACHE, VOICE_MODEL } from './model-worker';
 import { onDevice } from './on-device';
 
 const RATE = 24_000;
@@ -5,7 +6,14 @@ const deviceSpeaks = 'speechSynthesis' in window;
 if (deviceSpeaks) speechSynthesis.getVoices(); // the list arrives a moment after it is first asked for
 
 /** The better voice, which turns the sounds of a phrase (`zhuyin.ts`) into audio. */
-export const betterVoice = onDevice<string, Float32Array>(() => new Worker(new URL('./voice.worker.ts', import.meta.url), { type: 'module' }));
+export const betterVoice = onDevice<string, Float32Array>({
+  name: 'voice',
+  spawn: () => new Worker(new URL('./voice.worker.ts', import.meta.url), { type: 'module' }),
+  kept: [
+    { cache: TRANSFORMERS_CACHE, complete: (url) => url.includes(VOICE_MODEL) && url.endsWith('model_quantized.onnx'), ours: (url) => url.includes(VOICE_MODEL) },
+    { cache: VOICE_CACHE, complete: (url) => url.endsWith('.bin'), ours: () => true },
+  ],
+});
 
 /** The best Mandarin voice on this device. macOS lists its robotic ones (Eddy, Flo…) first. */
 function deviceVoice(): SpeechSynthesisVoice | undefined {

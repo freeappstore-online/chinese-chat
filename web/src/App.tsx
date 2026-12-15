@@ -1,11 +1,12 @@
-import { type ReactNode, useEffect, useState } from 'react';
-import { ConfirmDialog, type SettingDefinition, Shell, Spinner, useSetting } from '@freeappstore/sdk/ui';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { ConfirmDialog, ProfilePage, type SettingDefinition, Shell, Spinner, useSetting } from '@freeappstore/sdk/ui';
 import { ChatList } from './ChatList';
 import { ChatScreen } from './ChatScreen';
 import { fas } from './fas';
 import { FONT_SETTINGS, Fonts } from './fonts';
 import { IconButton } from './IconButton';
 import { chatTitle, findPerson, type Person } from './model';
+import { Models } from './Models';
 import { PersonForm } from './PersonForm';
 import type { Engine, ListSide, Voice } from './settings';
 import { ChatsProvider, useChats } from './store';
@@ -13,13 +14,16 @@ import { UpdateBar } from './UpdateBar';
 
 const ABOUT = 'Chinese Chat helps you talk with people in Chinese. Conversations are saved only on this device. What you type, and what the microphone hears while listening is on, is sent to OpenAI only if you choose OpenAI in Settings, with your own key. Otherwise everything stays on this device. Speech recognition is by SenseVoice from FunAudioLLM; the better on-device translation is by Tencent Hy-MT3 and the better voice is Kokoro (both Apache 2.0). Word choices and meanings are from CC-CEDICT and wordfreq (CC BY-SA 4.0), and Tatoeba sentences (CC BY 2.0).';
 
+/** Settings is the app's own page, so that it can hold the models. */
+const SETTINGS_PATH = '/settings';
+
 const SETTINGS: SettingDefinition[] = [
   {
     key: 'engine',
     type: 'select',
     label: 'Translation and listening',
     default: 'quick' satisfies Engine,
-    description: 'The free choices run on this computer in Chrome or Edge, and nothing you say leaves it. “Better” downloads 1.1 GB once and refines each phrase after a few seconds. OpenAI is paid and uses your own key.',
+    description: 'The free choices run on this device, and nothing you say leaves it. Instant translation needs Chrome or Edge on a computer. “Better” downloads 1.1 GB once, refines each phrase after a few seconds and needs a computer too. OpenAI is paid and uses your own key.',
     options: [
       { value: 'quick' satisfies Engine, label: 'Free: instant' },
       { value: 'better' satisfies Engine, label: 'Free: instant, then better' },
@@ -31,7 +35,7 @@ const SETTINGS: SettingDefinition[] = [
     type: 'select',
     label: 'Voice',
     default: 'device' satisfies Voice,
-    description: 'Reads Chinese aloud when you tap a phrase. The better voice is free, downloads 340 MB once and needs a computer with Chrome or Edge.',
+    description: 'Reads Chinese aloud when you tap a phrase. The better voice is free and downloads 127 MB once, on phones too.',
     options: [
       { value: 'device' satisfies Voice, label: 'This device’s voice' },
       { value: 'better' satisfies Voice, label: 'Better voice' },
@@ -72,6 +76,9 @@ function Screens() {
     setPath(window.location.pathname);
   };
   const open = (id: string) => navigate(`/c/${id}`);
+  /** Where Settings goes back to. */
+  const returnTo = useRef('/');
+  if (path !== SETTINGS_PATH) returnTo.current = path;
 
   const wanted = /^\/c\/([\w-]{1,64})$/.exec(path)?.[1];
   const chat = chats.find((c) => c.id === wanted);
@@ -93,7 +100,12 @@ function Screens() {
       nav={[{ label: 'Conversations', href: '/' }]}
       renderNav={() => (
         <nav aria-label="Main" className="flex min-w-0 flex-1 items-center">
-          {chatId ? (
+          {path === SETTINGS_PATH ? (
+            <>
+              <IconButton name="back" label="Back" onClick={() => navigate(returnTo.current)} />
+              <span className="px-2 text-[16px] font-bold">Settings</span>
+            </>
+          ) : chatId ? (
             <>
               <span className="md:hidden"><IconButton name="back" label="All conversations" onClick={() => navigate('/')} /></span>
               <button type="button" disabled={!chat} onClick={() => setForm('edit')} aria-label={`${chatTitle(chat)}. Edit person.`} className="flex h-11 min-w-0 flex-col justify-center px-2 text-start leading-tight">
@@ -105,6 +117,8 @@ function Screens() {
         </nav>
       )}
       onNavigate={navigate}
+      profileHref={SETTINGS_PATH}
+      headerAppearance={false}
       about={ABOUT}
       signIn
       settings={SETTINGS}
@@ -118,20 +132,24 @@ function Screens() {
       )}
     >
       <Fonts />
-      <Panes>
-        {/* On a computer everyone stays listed beside the open conversation; on a phone it is one or the other. */}
-        <aside aria-label="Conversations" className={`md:sticky md:top-[49px] md:block md:h-[calc(100dvh-49px)] md:w-80 md:shrink-0 md:overflow-y-auto md:border-line md:border-e md:group-data-[list=right]:order-last md:group-data-[list=right]:border-s md:group-data-[list=right]:border-e-0 ${chatId ? 'hidden' : ''}`}>
-          <ChatList openId={chatId} onOpen={open} onNew={() => setForm('new')} />
-        </aside>
-        <div className="min-w-0 flex-1">
-          {chat ? <ChatScreen key={chat.id} chat={chat} onNavigate={navigate} /> : status === 'loading' ? <div className="grid place-items-center p-12"><Spinner /></div> : (
-            <>
-              <h1 className="sr-only" tabIndex={-1} data-fas-page-heading="">Conversations</h1>
-              {chats.length > 0 && <p className="hidden p-16 text-center text-muted md:block">Choose a conversation, or start a new one.</p>}
-            </>
-          )}
-        </div>
-      </Panes>
+      {path === SETTINGS_PATH ? (
+        <ProfilePage app={fas} appName="Chinese Chat" about={ABOUT} signIn settings={SETTINGS}><Models /></ProfilePage>
+      ) : (
+        <Panes>
+          {/* On a computer everyone stays listed beside the open conversation; on a phone it is one or the other. */}
+          <aside aria-label="Conversations" className={`md:sticky md:top-[49px] md:block md:h-[calc(100dvh-49px)] md:w-80 md:shrink-0 md:overflow-y-auto md:border-line md:border-e md:group-data-[list=right]:order-last md:group-data-[list=right]:border-s md:group-data-[list=right]:border-e-0 ${chatId ? 'hidden' : ''}`}>
+            <ChatList openId={chatId} onOpen={open} onNew={() => setForm('new')} />
+          </aside>
+          <div className="min-w-0 flex-1">
+            {chat ? <ChatScreen key={chat.id} chat={chat} onNavigate={navigate} /> : status === 'loading' ? <div className="grid place-items-center p-12"><Spinner /></div> : (
+              <>
+                <h1 className="sr-only" tabIndex={-1} data-fas-page-heading="">Conversations</h1>
+                {chats.length > 0 && <p className="hidden p-16 text-center text-muted md:block">Choose a conversation, or start a new one.</p>}
+              </>
+            )}
+          </div>
+        </Panes>
+      )}
       {form && <PersonForm person={form === 'edit' ? chat ?? {} : undefined} onSave={savePerson} onClose={() => setForm(null)} />}
       <ConfirmDialog
         open={deleting}

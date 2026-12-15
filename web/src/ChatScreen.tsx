@@ -56,7 +56,7 @@ export function ChatScreen({ chat, onNavigate }: { chat: Chat; onNavigate: (href
   }, [instant, partial]);
 
   const [voice] = useSetting<Voice>('voice');
-  useEffect(() => { if (voice === 'better') betterVoice.load().catch(() => {}); }, [voice]); // Notices shows why not
+  useEffect(() => { if (voice === 'better') betterVoice.load({ auto: true }).catch(() => {}); }, [voice]); // Notices shows why not
   useEffect(() => hush, []);
   const play = useCallback((zh: string) => {
     hush(); // the phrase before this one turns the microphone back on as it ends

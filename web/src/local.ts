@@ -1,9 +1,16 @@
 import type { Translation } from './ai';
 import { isMandarin, type Message, type Person } from './model';
-import { onDevice } from './on-device';
+import { TRANSFORMERS_CACHE } from './model-worker';
+import { onDevice, phone } from './on-device';
 
 /** The better translator that runs on this device. */
-export const local = onDevice<string, string>(() => new Worker(new URL('./local.worker.ts', import.meta.url), { type: 'module' }));
+export const local = onDevice<string, string>({
+  name: 'translator',
+  spawn: () => new Worker(new URL('./local.worker.ts', import.meta.url), { type: 'module' }),
+  kept: [{ cache: TRANSFORMERS_CACHE, complete: (url) => url.includes('Hy-MT3-1.8B-ONNX') && url.endsWith('.onnx_data'), ours: (url) => url.includes('Hy-MT3-1.8B-ONNX') }],
+  // At 1.1 GB it is more than a phone's browser can hold, and trying makes the page start again.
+  unavailable: phone ? 'It is too big for a phone. It works in Chrome or Edge on a computer.' : undefined,
+});
 
 /** Hy-MT3's own prompts: the plain one, or the one that takes the conversation as background. */
 export function localPrompt(text: string, recent: Message[], { name, nameZh, about }: Person): string {

@@ -1,11 +1,10 @@
 import { StyleTextToSpeech2Model, Tensor } from '@huggingface/transformers';
-import { graphics, keep, serve } from './model-worker';
+import { keep, serve, TRANSFORMERS_CACHE, VOICE_CACHE as CACHE, VOICE_MODEL as MODEL } from './model-worker';
 
-// Kokoro 82M v1.1 Chinese (Apache-2.0). Pinned: a new revision downloads its 340 MB again.
-const MODEL = 'onnx-community/Kokoro-82M-v1.1-zh-ONNX';
+// Kokoro 82M v1.1 Chinese (Apache-2.0), 8-bit: 127 MB, and it runs without a graphics chip, so on
+// phones too. Pinned: a new revision downloads it again.
 const REVISION = '6cc0f0d2ebe369a68b0df87c2b65c1af8c0ac3e3';
 const VOICE = 'zf_001';
-const CACHE = 'voice-model-v1';
 /** A voice has one style of this size for each length of phrase, up to the longest the model takes. */
 const STYLE = 256;
 const LONGEST = 510;
@@ -17,14 +16,16 @@ let styles: Float32Array;
 let ids: Record<string, number>;
 
 async function load(onProgress: (percent: number) => void) {
-  await graphics();
+  // The 340 MB full-size model this used before.
+  const kept = await caches.open(TRANSFORMERS_CACHE);
+  await Promise.all((await kept.keys()).filter((r) => r.url.includes(MODEL) && r.url.endsWith('/onnx/model.onnx')).map((r) => kept.delete(r)));
   const [voice, tokenizer, loaded] = await Promise.all([
     file(`voices/${VOICE}.bin`),
     file('tokenizer.json'),
     StyleTextToSpeech2Model.from_pretrained(MODEL, {
       revision: REVISION,
-      device: 'webgpu',
-      dtype: 'fp32',
+      device: 'wasm',
+      dtype: 'q8',
       progress_callback: (info) => { if (info.status === 'progress_total') onProgress(info.progress); },
     }),
   ]);

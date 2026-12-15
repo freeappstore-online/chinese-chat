@@ -1,5 +1,11 @@
 // The worker's side of a model that runs on this device. `on-device.ts` is the page's side.
 
+/** Where the models' files are kept. The page reads these too, so this file imports nothing heavy. */
+export const TRANSFORMERS_CACHE = 'transformers-cache';
+export const SPEECH_CACHE = 'speech-model-v1';
+export const VOICE_CACHE = 'voice-model-v1';
+export const VOICE_MODEL = 'onnx-community/Kokoro-82M-v1.1-zh-ONNX';
+
 export type Request<Input> = { type: 'load' } | { type: 'run'; id: number; input: Input } | { type: 'cancel'; id: number };
 export type Reply<Output> =
   | { type: 'progress'; percent: number }
@@ -69,10 +75,14 @@ export async function keep(cacheName: string, url: string, onProgress?: (percent
       out.enqueue(chunk);
     },
   }));
-  const data = await new Response(counted).arrayBuffer();
-  // A full disk must not stop this session from working.
-  await cache.put(url, new Response(data)).catch(() => {});
-  return data;
+  // Straight into the cache, so the file is in memory once, when it is read back: on a phone two
+  // copies of a big model are enough to run out.
+  try {
+    await cache.put(url, new Response(counted));
+    const kept = await cache.match(url);
+    if (kept) return await kept.arrayBuffer();
+  } catch { /* a full disk must not stop this session from working */ }
+  return (await fetch(url)).arrayBuffer();
 }
 
 /** What this computer's graphics chip can do; the bigger models need one. */

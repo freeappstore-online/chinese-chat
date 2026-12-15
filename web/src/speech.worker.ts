@@ -1,13 +1,12 @@
 import * as ort from 'onnxruntime-web/wasm';
 import wasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url';
 import { FEATURES, features } from './fbank';
-import { keep, serve } from './model-worker';
+import { keep, serve, SPEECH_CACHE as CACHE } from './model-worker';
 import { negMean, invStddev } from './normalise.json';
 
 // SenseVoice Small (FunAudioLLM), 8-bit, as packaged by sherpa-onnx. Pinned: a new revision
 // downloads its 240 MB again.
 const BASE = 'https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07/';
-const CACHE = 'speech-model-v1';
 const AUTO_LANGUAGE = 0;
 const WITH_PUNCTUATION = 14;
 

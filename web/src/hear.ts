@@ -1,4 +1,5 @@
 import type { Handlers, Listener } from './listen';
+import { SPEECH_CACHE } from './model-worker';
 import { onDevice } from './on-device';
 import type { Heard } from './speech.worker';
 import { TurnDetector } from './turns';
@@ -13,7 +14,11 @@ const REFRESH_BLOCKS = 10;
 const MAX_BLOCKS = 25_000 / BLOCK_MS;
 
 /** The speech recogniser. It takes 16 kHz sound. */
-export const speech = onDevice<Float32Array, Heard>(() => new Worker(new URL('./speech.worker.ts', import.meta.url), { type: 'module' }));
+export const speech = onDevice<Float32Array, Heard>({
+  name: 'speech',
+  spawn: () => new Worker(new URL('./speech.worker.ts', import.meta.url), { type: 'module' }),
+  kept: [{ cache: SPEECH_CACHE, complete: (url) => url.endsWith('model.int8.onnx'), ours: () => true }],
+});
 
 function recognise(blocks: Float32Array[]): Promise<Heard> {
   const samples = new Float32Array(blocks.length * blocks[0]!.length);

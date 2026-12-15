@@ -66,8 +66,9 @@ export function PersonForm({ person, onSave, onClose }: { person?: Person; onSav
   const suggestedZh = characters ? joined(characters) : translate ? translated : '';
   const suggestedName = romanise ? romanised : '';
 
-  // A name left empty, or pinyin typed for the Chinese one, is saved as suggested.
-  const save = () => onSave({ name: typed.name || suggestedName, nameZh: (source && suggestedZh) || typed.nameZh, about: about.trim() });
+  // Pinyin typed for the Chinese name is saved as its characters, and an empty English name as the pinyin
+  // of the Chinese one. Characters guessed from the English name are only a suggestion: Mei is not 没.
+  const save = () => onSave({ name: typed.name || suggestedName, nameZh: (LATIN.test(typed.nameZh) && suggestedZh) || typed.nameZh, about: about.trim() });
 
   return (
     <Modal open title={person ? 'Edit person' : 'New conversation'} onClose={onClose}>

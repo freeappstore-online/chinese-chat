@@ -16,7 +16,7 @@ export function useTranslators({ name, nameZh, about }: Person) {
   const quickReady = quick.use() === 'ready';
   const localReady = local.use().status === 'ready';
 
-  useEffect(() => { if (engine === 'better') local.load().catch(() => {}); }, [engine]); // Notices shows why not
+  useEffect(() => { if (engine === 'better') local.load({ auto: true }).catch(() => {}); }, [engine]); // Notices shows why not
 
   // The browser starts its translator only from a click or a key press, so take the first ones.
   useEffect(() => {

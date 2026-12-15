@@ -4,35 +4,69 @@ import { createState } from './state';
 /** A model that runs on this device: not loaded, on its way, usable, or unable to run. */
 export type ModelState = { status: 'idle' | 'ready' } | { status: 'loading'; percent: number } | { status: 'failed'; message: string };
 
+/** Where a model's files are kept: the browser cache, and which of its files make the model complete. */
+type Kept = { cache: string; complete: (url: string) => boolean; ours: (url: string) => boolean };
+
+/** Marks a model as starting, so that a page that dies on the way (out of memory) does not start it again by itself. */
+const STARTING = 'chinese-chat.starting.';
+/** A phone or tablet without a mouse or trackpad: too little memory for the biggest models. */
+export const phone = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
+
 /** The page's side of a model in a worker (`model-worker.ts`). */
-export function onDevice<Input, Output>(spawn: () => Worker) {
-  const state = createState<ModelState>({ status: 'idle' });
+export function onDevice<Input, Output>({ name, spawn, kept, unavailable }: {
+  name: string;
+  spawn: () => Worker;
+  kept: Kept[];
+  /** Why this device can't run it, when it can't. */
+  unavailable?: string;
+}) {
+  const crashed = localStorage.getItem(STARTING + name) !== null;
+  const state = createState<ModelState>(
+    unavailable ? { status: 'failed', message: unavailable }
+      : crashed ? { status: 'failed', message: 'It stopped while starting last time, which on a phone usually means it ran out of memory.' }
+        : { status: 'idle' },
+  );
   const waiting = new Map<number, { resolve: (output: Output) => void; reject: (error: unknown) => void }>();
   let worker: Worker | undefined;
   let loading: Promise<void> | undefined;
   let nextId = 0;
   const send = (request: Request<Input>, transfer: Transferable[] = []) => worker!.postMessage(request, transfer);
 
-  /** Downloads the model the first time, then starts it from the copy the browser kept. */
-  function load(): Promise<void> {
+  const stop = (error: Error) => {
+    worker?.terminate();
+    worker = undefined;
+    loading = undefined;
+    localStorage.removeItem(STARTING + name);
+    for (const request of waiting.values()) request.reject(error);
+    waiting.clear();
+  };
+
+  /**
+   * Downloads the model the first time, then starts it from the copy the browser kept. Started by
+   * itself (`auto`), it is not tried again after it failed or the page died while it was starting.
+   */
+  function load({ auto = false } = {}): Promise<void> {
+    if (unavailable) return Promise.reject(new Error(unavailable));
+    if (auto && state.get().status === 'failed' && !loading) return Promise.reject(new Error('Not started again by itself.'));
     return (loading ??= new Promise((resolve, reject) => {
       state.set({ status: 'loading', percent: 0 });
+      localStorage.setItem(STARTING + name, String(Date.now()));
       void navigator.storage?.persist?.(); // ask the browser not to clear the download
       worker = spawn();
       const fail = (message: string) => {
         const error = new Error(message);
-        worker?.terminate();
-        loading = undefined;
+        stop(error);
         state.set({ status: 'failed', message });
-        for (const request of waiting.values()) request.reject(error);
-        waiting.clear();
         reject(error);
       };
       worker.onerror = () => fail('This stopped working. Try again.');
       worker.onmessage = ({ data }: MessageEvent<Reply<Output>>) => {
         switch (data.type) {
           case 'progress': return state.set({ status: 'loading', percent: data.percent });
-          case 'ready': state.set({ status: 'ready' }); return resolve();
+          case 'ready':
+            localStorage.removeItem(STARTING + name);
+            state.set({ status: 'ready' });
+            return resolve();
           case 'failed': return fail(data.message);
         }
         const request = waiting.get(data.id);
@@ -59,5 +93,21 @@ export function onDevice<Input, Output>(spawn: () => Worker) {
     });
   }
 
-  return { load, run, use: state.use, get ready() { return state.get().status === 'ready'; } };
+  /** Whether the whole model is kept on this device. */
+  async function stored(): Promise<boolean> {
+    const found = await Promise.all(kept.map(async ({ cache, complete }) => (await (await caches.open(cache)).keys()).some((r) => complete(r.url))));
+    return found.every(Boolean);
+  }
+
+  /** Stops the model and deletes its files from this device. */
+  async function remove(): Promise<void> {
+    stop(new Error('The model was removed.'));
+    state.set(unavailable ? { status: 'failed', message: unavailable } : { status: 'idle' });
+    await Promise.all(kept.map(async ({ cache, ours }) => {
+      const files = await caches.open(cache);
+      await Promise.all((await files.keys()).filter((r) => ours(r.url)).map((r) => files.delete(r)));
+    }));
+  }
+
+  return { load, run, stored, remove, unavailable, use: state.use, get ready() { return state.get().status === 'ready'; } };
 }
