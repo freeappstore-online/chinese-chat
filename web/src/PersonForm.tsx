@@ -51,20 +51,21 @@ export function PersonForm({ person, onSave, onClose }: { person?: Person; onSav
   };
 
   // A name that is not pinyin (Serge) is translated, and the English name is the pinyin of the Chinese one.
-  const [translated, setTranslated] = useState('');
-  const [romanised, setRomanised] = useState('');
+  // Each kept with the name it is for, so that one for a name since changed is never shown or saved.
+  const [translated, setTranslated] = useState({ from: '', to: '' });
+  const [romanised, setRomanised] = useState({ from: '', to: '' });
   const translate = lists && source && !characters ? source : '';
   const romanise = !typed.name && isMandarin(typed.nameZh) ? typed.nameZh : '';
   useEffect(() => {
     let live = true;
     const timer = setTimeout(() => {
-      if (translate && quick.get() === 'ready') translateQuick(translate).then(({ zh }) => { if (live) setTranslated(zh); }, () => {});
-      if (romanise) inPinyin(romanise).then((en) => { if (live) setRomanised(en); }, () => {});
+      if (translate && quick.get() === 'ready') translateQuick(translate).then(({ zh }) => { if (live) setTranslated({ from: translate, to: zh }); }, () => {});
+      if (romanise) inPinyin(romanise).then((en) => { if (live) setRomanised({ from: romanise, to: en }); }, () => {});
     }, 300);
     return () => { live = false; clearTimeout(timer); };
   }, [romanise, translate]);
-  const suggestedZh = characters ? joined(characters) : translate ? translated : '';
-  const suggestedName = romanise ? romanised : '';
+  const suggestedZh = characters ? joined(characters) : translate && translated.from === translate ? translated.to : '';
+  const suggestedName = romanise && romanised.from === romanise ? romanised.to : '';
 
   // Pinyin typed for the Chinese name is saved as its characters, and an empty English name as the pinyin
   // of the Chinese one. Characters guessed from the English name are only a suggestion: Mei is not 没.

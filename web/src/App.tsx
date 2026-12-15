@@ -7,6 +7,7 @@ import { FONT_SETTINGS, Fonts } from './fonts';
 import { IconButton } from './IconButton';
 import { chatTitle, findPerson, type Person } from './model';
 import { Models } from './Models';
+import { phone } from './on-device';
 import { PersonForm } from './PersonForm';
 import type { Engine, ListSide, Voice } from './settings';
 import { ChatsProvider, useChats } from './store';
@@ -23,10 +24,11 @@ const SETTINGS: SettingDefinition[] = [
     type: 'select',
     label: 'Translation and listening',
     default: 'quick' satisfies Engine,
-    description: 'The free choices run on this device, and nothing you say leaves it. Instant translation needs Chrome or Edge on a computer. “Better” downloads 1.1 GB once, refines each phrase after a few seconds and needs a computer too. OpenAI is paid and uses your own key.',
+    description: `The free choices run on this device, and nothing you say leaves it. Instant translation needs Chrome or Edge on a computer.${phone ? '' : ' “Better” downloads 1.1 GB once, refines each phrase after a few seconds and needs a computer too.'} OpenAI is paid and uses your own key.`,
+    // The better translator is more than a phone can hold, so a phone is not offered it.
     options: [
       { value: 'quick' satisfies Engine, label: 'Free: instant' },
-      { value: 'better' satisfies Engine, label: 'Free: instant, then better' },
+      ...(phone ? [] : [{ value: 'better' satisfies Engine, label: 'Free: instant, then better' }]),
       { value: 'openai' satisfies Engine, label: 'OpenAI with my own key' },
     ],
   },
@@ -87,9 +89,17 @@ function Screens() {
   const savePerson = (person: Person) => {
     setForm(null);
     if (form === 'edit') return update(chatId!, (current) => ({ ...current, ...person }));
-    const known = findPerson(chats, person.name || person.nameZh!);
-    // Starting again with someone already known keeps their details, apart from a newly written note.
-    if (known && person.about) update(known.id, (current) => ({ ...current, about: person.about }));
+    const known = findPerson(chats, person);
+    // Starting again with someone already known keeps their details, apart from a newly written note
+    // and a name they did not have yet.
+    if (known) {
+      update(known.id, (current) => ({
+        ...current,
+        name: current.name || person.name,
+        nameZh: current.nameZh || person.nameZh,
+        about: person.about || current.about,
+      }));
+    }
     open(known?.id ?? create(person));
   };
 

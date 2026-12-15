@@ -16,9 +16,10 @@ export const personName = (person: Person | undefined) => [person?.name, person?
 export const chatTitle = (chat: Chat | undefined) => personName(chat) || chat?.messages[0]?.en || chat?.messages[0]?.zh || 'Someone new';
 
 /** The conversation already going with this person, so a name, in either language, never starts a second history. */
-export function findPerson(chats: Chat[], name: string): Chat | undefined {
-  const same = name.trim().toLocaleLowerCase();
-  return same ? chats.find((c) => c.name?.toLocaleLowerCase() === same || c.nameZh === same) : undefined;
+export function findPerson(chats: Chat[], { name, nameZh }: Person): Chat | undefined {
+  const names = (person: Person) => [person.name, person.nameZh].map((n) => n?.trim().toLocaleLowerCase()).filter(Boolean);
+  const wanted = names({ name, nameZh });
+  return chats.find((c) => names(c).some((n) => wanted.includes(n)));
 }
 
 /** Conversations whose person or anything said in them, in either language, contains the search. */

@@ -9,6 +9,9 @@ type Kept = { cache: string; complete: (url: string) => boolean; ours: (url: str
 
 /** Marks a model as starting, so that a page that dies on the way (out of memory) does not start it again by itself. */
 const STARTING = 'chinese-chat.starting.';
+/** Marks a model as removed in Settings, so that a setting that uses it does not download it again by itself. */
+const REMOVED = 'chinese-chat.removed.';
+const REMOVED_MESSAGE = 'It was removed from this device.';
 /** A phone or tablet without a mouse or trackpad: too little memory for the biggest models. */
 export const phone = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
 
@@ -21,14 +24,17 @@ export function onDevice<Input, Output>({ name, spawn, kept, unavailable }: {
   unavailable?: string;
 }) {
   const crashed = localStorage.getItem(STARTING + name) !== null;
+  const removed = localStorage.getItem(REMOVED + name) !== null;
   const state = createState<ModelState>(
     unavailable ? { status: 'failed', message: unavailable }
       : crashed ? { status: 'failed', message: 'It stopped while starting last time, which on a phone usually means it ran out of memory.' }
-        : { status: 'idle' },
+        : removed ? { status: 'failed', message: REMOVED_MESSAGE }
+          : { status: 'idle' },
   );
   const waiting = new Map<number, { resolve: (output: Output) => void; reject: (error: unknown) => void }>();
   let worker: Worker | undefined;
   let loading: Promise<void> | undefined;
+  let cancelLoading: ((error: Error) => void) | undefined;
   let nextId = 0;
   const send = (request: Request<Input>, transfer: Transferable[] = []) => worker!.postMessage(request, transfer);
 
@@ -36,6 +42,8 @@ export function onDevice<Input, Output>({ name, spawn, kept, unavailable }: {
     worker?.terminate();
     worker = undefined;
     loading = undefined;
+    cancelLoading?.(error); // whoever waits for it (Download all, listening) hears that it stopped
+    cancelLoading = undefined;
     localStorage.removeItem(STARTING + name);
     for (const request of waiting.values()) request.reject(error);
     waiting.clear();
@@ -43,13 +51,15 @@ export function onDevice<Input, Output>({ name, spawn, kept, unavailable }: {
 
   /**
    * Downloads the model the first time, then starts it from the copy the browser kept. Started by
-   * itself (`auto`), it is not tried again after it failed or the page died while it was starting.
+   * itself (`auto`), it is not tried again after it failed, was removed, or the page died while it was starting.
    */
   function load({ auto = false } = {}): Promise<void> {
     if (unavailable) return Promise.reject(new Error(unavailable));
     if (auto && state.get().status === 'failed' && !loading) return Promise.reject(new Error('Not started again by itself.'));
     return (loading ??= new Promise((resolve, reject) => {
+      cancelLoading = reject;
       state.set({ status: 'loading', percent: 0 });
+      localStorage.removeItem(REMOVED + name);
       localStorage.setItem(STARTING + name, String(Date.now()));
       void navigator.storage?.persist?.(); // ask the browser not to clear the download
       worker = spawn();
@@ -64,6 +74,7 @@ export function onDevice<Input, Output>({ name, spawn, kept, unavailable }: {
         switch (data.type) {
           case 'progress': return state.set({ status: 'loading', percent: data.percent });
           case 'ready':
+            cancelLoading = undefined;
             localStorage.removeItem(STARTING + name);
             state.set({ status: 'ready' });
             return resolve();
@@ -102,7 +113,8 @@ export function onDevice<Input, Output>({ name, spawn, kept, unavailable }: {
   /** Stops the model and deletes its files from this device. */
   async function remove(): Promise<void> {
     stop(new Error('The model was removed.'));
-    state.set(unavailable ? { status: 'failed', message: unavailable } : { status: 'idle' });
+    localStorage.setItem(REMOVED + name, String(Date.now()));
+    state.set({ status: 'failed', message: unavailable ?? REMOVED_MESSAGE });
     await Promise.all(kept.map(async ({ cache, ours }) => {
       const files = await caches.open(cache);
       await Promise.all((await files.keys()).filter((r) => ours(r.url)).map((r) => files.delete(r)));

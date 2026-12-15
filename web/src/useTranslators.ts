@@ -3,6 +3,7 @@ import { useSetting } from '@freeappstore/sdk/ui';
 import { type Translation, translate } from './ai';
 import { useAccess } from './access';
 import { local, translateLocal } from './local';
+import { phone } from './on-device';
 import type { Message, Person, Speaker } from './model';
 import { quick, startQuick, translateQuick } from './quick';
 import type { Engine } from './settings';
@@ -11,7 +12,9 @@ export type Translate = (who: Speaker, text: string, before: Message[], signal?:
 
 /** The translators that can be used right now, quickest first: each later one improves on the one before. */
 export function useTranslators({ name, nameZh, about }: Person) {
-  const [engine] = useSetting<Engine>('engine');
+  const [chosen] = useSetting<Engine>('engine');
+  // A phone is not offered the better translator; one chosen there before still translates instantly.
+  const engine: Engine = phone && chosen === 'better' ? 'quick' : chosen;
   const { access, needsKey } = useAccess();
   const quickReady = quick.use() === 'ready';
   const localReady = local.use().status === 'ready';

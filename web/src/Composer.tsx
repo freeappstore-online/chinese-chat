@@ -162,6 +162,8 @@ export function Composer({ chatId, name, messages, translators, instant, needsKe
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing || e.ctrlKey || e.metaKey) return;
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); return send(); }
+    // Nothing is picked among the words that come next, so Shift+1 stays an exclamation mark (hao3!); Option+1 picks.
+    if (following && e.shiftKey && e.code === 'Digit1') return;
     const shown = following?.next ?? choice;
     const option = shown && optionFor(e, shown);
     if (!option) return;

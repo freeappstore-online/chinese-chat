@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { speech } from './hear';
 import { local } from './local';
-import type { ModelState } from './on-device';
+import { type ModelState, phone } from './on-device';
 import { betterVoice } from './say';
 
 type Model = { load: () => Promise<void>; stored: () => Promise<boolean>; remove: () => Promise<void>; unavailable?: string; use: () => ModelState };
@@ -9,7 +9,8 @@ type Model = { load: () => Promise<void>; stored: () => Promise<boolean>; remove
 const MODELS: { model: Model; name: string; size: string; what: string }[] = [
   { model: speech, name: 'Speech recognition', size: '240 MB', what: 'Hears Mandarin when the microphone is on and translation is free.' },
   { model: betterVoice, name: 'Better voice', size: '127 MB', what: 'Reads Chinese aloud when Voice is set to the better one.' },
-  { model: local, name: 'Better translator', size: '1.1 GB', what: 'Refines each translation when it is chosen above. Computers only.' },
+  // Too big for a phone, so not listed there.
+  ...(phone ? [] : [{ model: local, name: 'Better translator', size: '1.1 GB', what: 'Refines each translation when it is chosen above. Computers only.' }]),
 ];
 
 /** The models that run on this device, in Settings: what each is, whether it is here, and getting or removing it. */
@@ -42,7 +43,7 @@ function Row({ model, name, size, what }: { model: Model; name: string; size: st
     let live = true;
     model.stored().then((found) => { if (live) setStored(found); }, () => {});
     return () => { live = false; };
-  }, [model, state]);
+  }, [model, state.status]); // not on every percent of a download
 
   const status = state.status === 'loading' ? (state.percent < 100 ? `Downloading: ${state.percent}%` : 'Starting…')
     : state.status === 'ready' ? 'Ready'
@@ -60,7 +61,7 @@ function Row({ model, name, size, what }: { model: Model; name: string; size: st
       <div className="flex gap-2">
         {!model.unavailable && state.status !== 'loading' && state.status !== 'ready' && (
           <button type="button" onClick={() => void model.load().catch(() => {})} className="min-h-11 rounded-full bg-accent px-4 text-sm font-bold text-paper">
-            {state.status === 'failed' ? 'Try again' : stored ? 'Start' : 'Download'}
+            {!stored ? 'Download' : state.status === 'failed' ? 'Try again' : 'Start'}
           </button>
         )}
         {(stored || state.status === 'ready' || state.status === 'loading') && (
