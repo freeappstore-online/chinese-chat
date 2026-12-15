@@ -2,11 +2,15 @@ import { useEffect, useState } from 'react';
 import { speech } from './hear';
 import { local } from './local';
 import { type ModelState, phone } from './on-device';
+import { supported } from './quick';
 import { betterVoice } from './say';
+import { small } from './small';
 
 type Model = { load: () => Promise<void>; stored: () => Promise<boolean>; remove: () => Promise<void>; unavailable?: string; use: () => ModelState };
 
 const MODELS: { model: Model; name: string; size: string; what: string }[] = [
+  // Only where the browser has no translator of its own.
+  ...(supported ? [] : [{ model: small, name: 'Translator', size: '226 MB', what: 'Translates for free, on this device, when OpenAI is not chosen.' }]),
   { model: speech, name: 'Speech recognition', size: '240 MB', what: 'Hears Mandarin when the microphone is on and translation is free.' },
   { model: betterVoice, name: 'Better voice', size: '127 MB', what: 'Reads Chinese aloud when Voice is set to the better one.' },
   // Too big for a phone, so not listed there.

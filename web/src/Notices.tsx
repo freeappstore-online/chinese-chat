@@ -5,7 +5,8 @@ import { fas } from './fas';
 import { speech } from './hear';
 import { local } from './local';
 import type { ModelState } from './on-device';
-import { quick } from './quick';
+import { quick, supported } from './quick';
+import { small } from './small';
 import { betterVoice } from './say';
 import type { Engine, Voice } from './settings';
 
@@ -14,6 +15,7 @@ export function Notices({ engine, access, onNavigate }: { engine: Engine; access
   const [voice] = useSetting<Voice>('voice');
   const quickState = quick.use();
   const localState = local.use();
+  const smallState = small.use();
   const voiceState = betterVoice.use();
   const speechState = speech.use();
 
@@ -27,6 +29,7 @@ export function Notices({ engine, access, onNavigate }: { engine: Engine; access
         </p>
       )}
       {engine !== 'openai' && quickState === 'downloading' && <Note>Getting the translator ready…</Note>}
+      {engine !== 'openai' && !supported && <Progress of="Translator" state={smallState} />}
       {engine === 'better' && <Progress of="Better translator" state={localState} />}
       {voice === 'better' && <Progress of="Better voice" state={voiceState} />}
       <Progress of="Speech recognition" state={speechState} />

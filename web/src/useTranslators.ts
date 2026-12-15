@@ -5,7 +5,8 @@ import { useAccess } from './access';
 import { local, translateLocal } from './local';
 import { phone } from './on-device';
 import type { Message, Person, Speaker } from './model';
-import { quick, startQuick, translateQuick } from './quick';
+import { quick, startQuick, supported, translateQuick } from './quick';
+import { small, translateSmall } from './small';
 import type { Engine } from './settings';
 
 export type Translate = (who: Speaker, text: string, before: Message[], signal?: AbortSignal) => Promise<Translation>;
@@ -18,8 +19,11 @@ export function useTranslators({ name, nameZh, about }: Person) {
   const { access, needsKey } = useAccess();
   const quickReady = quick.use() === 'ready';
   const localReady = local.use().status === 'ready';
+  const smallReady = small.use().status === 'ready';
 
   useEffect(() => { if (engine === 'better') local.load({ auto: true }).catch(() => {}); }, [engine]); // Notices shows why not
+  // Without the browser's translator (phones, Safari, Firefox), the free choice is the small one.
+  useEffect(() => { if (engine !== 'openai' && !supported) small.load({ auto: true }).catch(() => {}); }, [engine]);
 
   // The browser starts its translator only from a click or a key press, so take the first ones.
   useEffect(() => {
@@ -34,9 +38,10 @@ export function useTranslators({ name, nameZh, about }: Person) {
     if (engine === 'openai') return access === 'ok' ? [(who, text, before, signal) => translate(who, text, before, { name, nameZh, about }, signal)] : [];
     const list: Translate[] = [];
     if (quickReady) list.push((_, text, __, signal) => translateQuick(text, signal));
+    else if (smallReady) list.push((_, text, __, signal) => translateSmall(text, signal));
     if (engine === 'better' && localReady) list.push((_, text, before, signal) => translateLocal(text, before, { name, nameZh, about }, signal));
     return list;
-  }, [about, access, engine, localReady, name, nameZh, quickReady]);
+  }, [about, access, engine, localReady, name, nameZh, quickReady, smallReady]);
 
   /** Whether the first translator costs nothing and keeps up with every key. */
   return { engine, access, needsKey, translators, instant: engine !== 'openai' && quickReady };

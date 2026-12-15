@@ -10,7 +10,8 @@ declare const Translator: {
   create(options: { sourceLanguage: Language; targetLanguage: Language }): Promise<BrowserTranslator>;
 };
 
-const supported = 'Translator' in globalThis;
+/** Whether this browser has a translator of its own. Where it has none, the small one is used. */
+export const supported = 'Translator' in globalThis;
 
 /** `waiting`: the browser only starts the translator from a click or a key press. */
 export const quick = createState<'unsupported' | 'waiting' | 'downloading' | 'ready'>(supported ? 'waiting' : 'unsupported');
