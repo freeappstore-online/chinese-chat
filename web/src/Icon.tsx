@@ -7,6 +7,7 @@ const PATHS = {
   more: 'M5 12h.01M12 12h.01M19 12h.01',
   stop: 'M7 7h10v10H7z',
   send: 'M12 19V5M5 12l7-7 7 7',
+  check: 'M5 12l5 5L20 7',
   play: 'M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14',
   copy: 'M9 9h12v12H9zM5 15H3V3h12v2',
   edit: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z',

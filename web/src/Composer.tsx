@@ -4,8 +4,8 @@ import { NeedsKeyError, type Translation } from './ai';
 import { type Choice, choiceAt, chooseWords, joined, loadWords, splitWords, type Picks, type Piece, type Words } from './choices';
 import { Icon } from './Icon';
 import { Meanings, useSelection } from './Meanings';
-import { isMandarin, type Message, type Speaker } from './model';
-import { choosePinyin, loadSounds, readPinyin, type Sounds } from './pinyin';
+import { isMandarin, type Message, type Speaker, type Typed, typedFor } from './model';
+import { choosePinyin, loadSounds, nextWords, readPinyin, type Sounds } from './pinyin';
 import { Preview } from './Preview';
 import { DRAFTS } from './store';
 import type { Translate } from './useTranslators';
@@ -24,32 +24,37 @@ type Props = {
   instant: boolean;
   needsKey: () => void;
   input: RefObject<HTMLTextAreaElement | null>;
+  /** A message to change, typed again from what was typed for it. Mount a new Composer for each. */
+  editing?: Message;
   onPlay: (zh: string) => void;
   /** The microphone button. */
   children: ReactNode;
-  /** A phrase to add, and the translators to run on it in turn. */
-  onSend: (who: Speaker, text: string, translators: Translate[]) => void;
+  /** A phrase to add (or the edited one), the translators to run on it in turn, and what was typed for it. */
+  onSend: (who: Speaker, text: string, translators: Translate[], typed?: Typed) => void;
 };
 
 /** The text box, with the translation and the words to choose from above it while typing. */
-export function Composer({ chatId, name, messages, translators, instant, needsKey, input, onPlay, children, onSend }: Props) {
+export function Composer({ chatId, name, messages, translators, instant, needsKey, input, editing, onPlay, children, onSend }: Props) {
   const [draft, setDraft] = useState(() => {
+    if (editing) return typedFor(editing).text;
     const saved = getPreference(DRAFTS, chatId, isString);
     return (saved.ok && saved.value) || '';
   });
   const text = draft.trim();
-  const [who, setWho] = useState<Speaker>('me');
+  const [who, setWho] = useState<Speaker>(editing?.who ?? 'me');
   const recent = useRef(messages);
   recent.current = messages;
 
+  // The new message waits while one is edited.
   useEffect(() => {
+    if (editing) return;
     if (draft) setPreference(DRAFTS, chatId, draft);
     else removePreference(DRAFTS, chatId);
-  }, [chatId, draft]);
+  }, [chatId, draft, editing]);
 
   // Other Chinese for each typed word: the same meaning for English, the same sound for pinyin.
   const [lists, setLists] = useState<{ words: Words; sounds: Sounds } | null>(null);
-  const [picks, setPicks] = useState<Picks>({});
+  const [picks, setPicks] = useState<Picks>(() => (editing ? typedFor(editing).picks : {}));
   const [readAs, setReadAs] = useState<'pinyin' | 'english' | null>(null);
   const typing = !!text;
   // From the start, not the first key: a short pinyin phrase must not be sent as English before they are here.
@@ -109,6 +114,22 @@ export function Composer({ chatId, name, messages, translators, instant, needsKe
   useEffect(clear, [clear, text, shown.length]); // typing, or taking a word apart, moves the words about
   const choice = pieces.find((p) => p.choice?.key === clicked)?.choice ?? choiceAt(pieces, cursor - indent);
 
+  // Once a word is picked by its number (hai3), the words that often come after it, until another is clicked.
+  const last = fromPinyin?.at(-1);
+  const following = useMemo(() => {
+    if (!last?.choice || clicked || cursor !== draft.length || !/\p{L}[1-9]$/u.test(draft)) return undefined;
+    const words = nextWords(lists!.sounds, last.zh);
+    if (words.length === 0) return undefined;
+    const next: Choice = { key: 'next', word: last.zh, start: cursor, end: cursor, options: words.map((w) => w.zh), picked: '' };
+    return { next, typed: new Map(words.map((w) => [w.zh, w.typed])) };
+  }, [clicked, cursor, draft, last, lists]);
+  const pickNext = (option: string) => {
+    const more = draft + following!.typed.get(option)!;
+    setDraft(more);
+    setCursor(more.length);
+    input.current?.focus();
+  };
+
   // On a touch screen this would bring up the keyboard.
   const focus = () => { if (matchMedia('(pointer: fine)').matches) input.current?.focus(); };
   const pick = (option: string) => {
@@ -128,10 +149,11 @@ export function Composer({ chatId, name, messages, translators, instant, needsKe
     const [first] = runs;
     const picked = lists && !fromPinyin && Object.keys(picks).length > 0 && !isMandarin(text);
     // Picked words are what the person wants to say, so no better translator replaces them.
+    const typed = text !== said || Object.keys(picks).length > 0 ? { text, picks } : undefined;
     onSend(who, said, picked && first ? [async (...about) => {
       const translation = await first(...about);
       return { ...translation, zh: joined(chooseWords(lists.words, text, translation.zh, picks)) };
-    }] : runs);
+    }] : runs, typed);
     latest.current = null;
     setPreview(null);
     setDraft('');
@@ -140,10 +162,12 @@ export function Composer({ chatId, name, messages, translators, instant, needsKe
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing || e.ctrlKey || e.metaKey) return;
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); return send(); }
-    const option = choice && optionFor(e, choice);
+    const shown = following?.next ?? choice;
+    const option = shown && optionFor(e, shown);
     if (!option) return;
     e.preventDefault();
-    pick(option);
+    if (following) pickNext(option);
+    else pick(option);
   };
 
   return (
@@ -166,7 +190,8 @@ export function Composer({ chatId, name, messages, translators, instant, needsKe
             {asPinyin ? 'This is English, not pinyin' : 'This is pinyin, not English'}
           </button>
         )}
-        {text && choice && <WordOptions choice={choice} onPick={pick} onTakeApart={takeApart} />}
+        {text && following && <WordOptions choice={following.next} about={`What often comes after ${following.next.word}`} onPick={pickNext} onTakeApart={takeApart} />}
+        {text && !following && choice && <WordOptions choice={choice} onPick={pick} onTakeApart={takeApart} />}
       </div>
       <form className="sticky bottom-0 flex items-end gap-2 bg-paper" onSubmit={(e) => { e.preventDefault(); send(); }}>
         {children}
@@ -190,8 +215,8 @@ export function Composer({ chatId, name, messages, translators, instant, needsKe
           enterKeyHint="send"
           className="field-sizing-content max-h-32 min-h-11 min-w-0 flex-1 resize-none rounded-3xl border border-line-strong bg-paper px-4 py-2 text-ink"
         />
-        <button type="submit" aria-label="Send" disabled={!text} className="grid size-11 shrink-0 place-items-center rounded-full bg-accent text-paper disabled:opacity-40">
-          <Icon name="send" />
+        <button type="submit" aria-label={editing ? 'Save' : 'Send'} disabled={!text} className="grid size-11 shrink-0 place-items-center rounded-full bg-accent text-paper disabled:opacity-40">
+          <Icon name={editing ? 'check' : 'send'} />
         </button>
       </form>
     </>

@@ -4,8 +4,11 @@ import { once } from './once';
 type Word = { zh: string; tones: string; cost: number };
 /** Words by how they sound without tones, and the words that often follow each one. */
 export type Sounds = { words: Map<string, Word[]>; after: Map<string, Map<string, number>> };
-/** One typed syllable. Its tone is empty unless it was typed too. */
-type Syllable = { sound: string; tone: string; start: number; end: number };
+/**
+ * One typed syllable. Its tone is empty unless it was typed too. A number after it (hai3) picks that
+ * option for the word made by the syllables typed since the last number (nihao2), or else for this one.
+ */
+type Syllable = { sound: string; tone: string; start: number; end: number; number?: number; span?: number };
 /** Typed pinyin, in order: syllables to turn into Chinese, and everything else as it is. */
 export type Pinyin = { parts: (Syllable | string)[]; certain: boolean; entire: boolean };
 
@@ -35,7 +38,7 @@ export function parseSounds(sounds: string, pairs: string): Sounds {
   };
 }
 
-/** Splits a run of letters (nihao, ni3hao3, nǐhǎo) into as few syllables as possible, with any letters left over. */
+/** Splits a run of letters (nihao, hai3shi1, nǐhǎo) into as few syllables as possible, with any letters left over. */
 function syllables(sounds: Sounds, run: string, start: number): { found: Syllable[]; rest: string } {
   // Each letter keeps its place in what was typed, with tone marks taken off it.
   const letters = [...run.normalize('NFC')].flatMap((typed, at) => {
@@ -48,13 +51,23 @@ function syllables(sounds: Sounds, run: string, start: number): { found: Syllabl
       const before = best[from];
       const part = letters.slice(from, end);
       const spelled = part.map((l) => l.letter).join('');
-      const [, sound = '', digit = ''] = /^'?([a-z]+)([1-5]?)$/.exec(spelled) ?? [];
+      const [, sound = '', digit = ''] = /^'?([a-z]+)([1-9]?)$/.exec(spelled) ?? [];
       if (!before || !sounds.words.has(sound) || (best[end] && best[end].length <= before.length + 1)) continue;
-      best[end] = [...before, { sound, tone: digit || part.map((l) => l.tone).join(''), start: start + letters[from]!.at, end: start + end }];
+      const syllable: Syllable = { sound, tone: part.map((l) => l.tone).join(''), start: start + letters[from]!.at, end: start + end };
+      if (digit) syllable.number = Number(digit);
+      best[end] = [...before, syllable];
     }
   }
   const reached = best.length - 1;
-  return { found: best[reached]!, rest: run.slice(reached) };
+  let since = 0;
+  const found = best[reached]!.map((s) => {
+    since++;
+    if (!s.number) return s;
+    const span = since;
+    since = 0;
+    return { ...s, span };
+  });
+  return { found, rest: run.slice(reached) };
 }
 
 /** Reads typed text as pinyin, or undefined when none of it is. */
@@ -65,7 +78,7 @@ export function readPinyin(sounds: Sounds, words: Words, text: string): Pinyin |
   let toned = false;
   let entire = true;
   let at = 0;
-  for (const { 0: run, index } of text.matchAll(/\p{Script=Latin}[\p{Script=Latin}\p{M}'1-5]*/gu)) {
+  for (const { 0: run, index } of text.matchAll(/\p{Script=Latin}[\p{Script=Latin}\p{M}'1-9]*/gu)) {
     parts.push(text.slice(at, index));
     at = index + run.length;
     const { found, rest } = syllables(sounds, run, index);
@@ -75,7 +88,7 @@ export function readPinyin(sounds: Sounds, words: Words, text: string): Pinyin |
     if (!rest || (unfinished && !english)) {
       parts.push(...found, rest);
       if (found.length > 0 && !english) pinyin++;
-      toned ||= found.some((s) => s.tone);
+      toned ||= found.some((s) => s.tone || s.number);
     } else {
       parts.push(run); // a name, or English
       entire = false;
@@ -102,11 +115,28 @@ const soundOf = (said: Syllable[], from: number, to: number) => said.slice(from,
 function convert(sounds: Sounds, said: Syllable[], key: (from: number, to: number) => string, picks: Picks): { zh: string; from: number; to: number; options: string[] }[] {
   type Step = { cost: number; from: number; before: string; options: Word[] };
   const steps: Map<string, Step>[] = [new Map([['^', { cost: 0, from: 0, before: '', options: [] }]])];
+  /** The words for these syllables, in the order they are numbered. */
+  const optionsFor = (from: number, to: number) => {
+    const all = sounds.words.get(soundOf(said, from, to)) ?? [];
+    const toned = all.filter((w) => said.slice(from, to).every((s, i) => !s.tone || s.tone === w.tones[i]));
+    return toned.length > 0 || to - from > 1 ? toned : all;
+  };
   const pinned: { from: number; to: number; zh: string }[] = [];
   for (let from = 0; from < said.length; from++) {
     for (let to = from + 1; to <= Math.min(said.length, from + LONGEST); to++) {
       const zh = picks[key(from, to)];
       if (zh) pinned.push({ from, to, zh });
+    }
+  }
+  // A typed number, unless a word was picked there since.
+  for (let to = 1; to <= said.length; to++) {
+    const { number, span = 1 } = said[to - 1]!;
+    if (!number) continue;
+    for (const from of [to - span, to - 1]) {
+      const zh = optionsFor(from, to)[number - 1]?.zh;
+      if (!zh) continue;
+      if (!pinned.some((p) => p.from < to && from < p.to)) pinned.push({ from, to, zh });
+      break;
     }
   }
 
@@ -116,9 +146,7 @@ function convert(sounds: Sounds, said: Syllable[], key: (from: number, to: numbe
     for (let from = Math.max(0, to - LONGEST); from < to; from++) {
       const pin = pinned.find((p) => p.from < to && from < p.to);
       if (pin && (pin.from !== from || pin.to !== to)) continue;
-      const all = sounds.words.get(soundOf(said, from, to)) ?? [];
-      const toned = all.filter((w) => said.slice(from, to).every((s, i) => !s.tone || s.tone === w.tones[i]));
-      const options = toned.length > 0 || to - from > 1 ? toned : all;
+      const options = optionsFor(from, to);
       for (const { zh, cost } of pin ? options.filter((w) => w.zh === pin.zh) : options) {
         for (const [before, step] of steps[from]!) {
           const total = step.cost + Math.min(cost + UNSEEN, (sounds.after.get(before)?.get(zh) ?? Infinity) + 1);
@@ -170,4 +198,37 @@ export function choosePinyin(sounds: Sounds, { parts }: Pinyin, picks: Picks): P
     count += said.length;
   }
   return pieces;
+}
+
+const numbered = new WeakMap<Sounds, Map<string, { sound: string; number: number }>>();
+
+/** How to type each word with a number: its sound, and its place among the words that sound the same. */
+function numberedWords(sounds: Sounds) {
+  let found = numbered.get(sounds);
+  if (found) return found;
+  found = new Map();
+  for (const [sound, words] of sounds.words) {
+    words.slice(0, 9).forEach(({ zh }, i) => {
+      if ((found!.get(zh)?.number ?? Infinity) > i + 1) found!.set(zh, { sound, number: i + 1 });
+    });
+  }
+  numbered.set(sounds, found);
+  return found;
+}
+
+/** The words that most often follow this one, each with the pinyin and number that type it (shi4, shi'hou2). */
+export function nextWords(sounds: Sounds, zh: string): { zh: string; typed: string }[] {
+  const typing = numberedWords(sounds);
+  const next: { zh: string; typed: string }[] = [];
+  for (const [word] of [...sounds.after.get(zh) ?? []].sort(([, a], [, b]) => a - b)) {
+    const way = typing.get(word);
+    if (!way) continue;
+    // An apostrophe where a syllable starts with a vowel (xi'an), and only spellings that read back as these syllables.
+    const typed = way.sound.replace(/ (?=[aeo])/g, "'").replaceAll(' ', '') + way.number;
+    const { found, rest } = syllables(sounds, typed, 0);
+    if (rest || found.map((s) => s.sound).join(' ') !== way.sound) continue;
+    next.push({ zh: word, typed });
+    if (next.length === 9) break;
+  }
+  return next;
 }

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { parseWords, type Picks } from './choices';
-import { choosePinyin, parseSounds, readPinyin } from './pinyin';
+import { choosePinyin, nextWords, parseSounds, readPinyin } from './pinyin';
 
 const file = (name: string) => readFileSync(new URL(name, import.meta.url), 'utf8');
 const words = parseWords(file('./words.txt'));
@@ -11,8 +11,8 @@ const pieces = (text: string, picks: Picks = {}) => choosePinyin(sounds, read(te
 const zh = (text: string, picks?: Picks) => pieces(text, picks).map((p) => p.zh).join('');
 
 it('turns pinyin into Chinese, with or without spaces and tones', () => {
-  expect(['wo', 'Wo', 'wo hen lei', 'nihao', 'nǐ hǎo', 'ni3hao3', 'ni jiao shen me ming zi?', 'nv er', 'wo jiao Serge'].map((t) => zh(t)))
-    .toEqual(['我', '我', '我很累', '你好', '你好', '你好', '你叫什么名字？', '女儿', '我叫Serge']);
+  expect(['wo', 'Wo', 'wo hen lei', 'nihao', 'nǐ hǎo', 'ni jiao shen me ming zi?', 'nv er', 'wo jiao Serge'].map((t) => zh(t)))
+    .toEqual(['我', '我', '我很累', '你好', '你好', '你叫什么名字？', '女儿', '我叫Serge']);
 });
 
 it('offers what sounds the same and keeps what was picked', () => {
@@ -29,4 +29,21 @@ it('tells pinyin from English', () => {
   expect(['wo', 'ni hao', 'wo xiang h', 'wo men', 'ta shi wo de peng you', 'wo jiao Serge', 'hé'].filter((t) => !certain(t))).toEqual([]);
   expect(['he', 'women', 'can you dance', 'I am tired', 'Ask Zhang Wei', 'change', 'she can sing', 'Hello'].filter(certain)).toEqual([]);
   expect(read('he')?.entire).toBe(true);
+});
+
+it('picks the option a number names, for the word typed since the last number', () => {
+  const options = (text: string) => pieces(text)[0]!.choice!.options;
+  expect(zh('hai3')).toBe(options('hai')[2]);
+  const two = [...sounds.words].find(([sound, list]) => sound.split(' ').length === 2 && list.length > 2)!;
+  expect(zh(`${two[0].replace(' ', '')}2`)).toBe(two[1][1]!.zh);
+  expect(zh('nihao2')).toBe(`你${options('hao')[1]}`); // ni hao has one word, so the number is for hao
+  expect(zh('ta2 hen hao')).toBe(`${options('ta')[1]}很好`);
+  expect(zh('ta2', { '0 ta': '他' })).toBe('他'); // picked from the list since
+  expect(read('hai3')?.certain).toBe(true);
+});
+
+it('suggests what comes next, typed as pinyin with a number', () => {
+  const next = nextWords(sounds, '我');
+  expect(next.length).toBeGreaterThan(3);
+  for (const { zh: word, typed } of next) expect(zh(`wo3${typed}`)).toBe(`${zh('wo3')}${word}`);
 });

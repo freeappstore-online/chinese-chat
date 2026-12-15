@@ -74,6 +74,9 @@ export function ChatScreen({ chat, onNavigate }: { chat: Chat; onNavigate: (href
   /** Where the next typed message goes when it is not the end of the conversation. */
   const [place, setPlace] = useState<{ id: string; side: 'before' | 'after' } | null>(null);
   const anchor = messages.find((m) => m.id === place?.id);
+  /** The message being typed again in the composer. */
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const editing = messages.find((m) => m.id === editingId);
   const input = useRef<HTMLTextAreaElement>(null);
 
   const { composer, composerHeight, follow } = useFollowEnd([messages, partial, partialEn, pending]);
@@ -103,13 +106,17 @@ export function ChatScreen({ chat, onNavigate }: { chat: Chat; onNavigate: (href
           <Notices engine={engine} access={access} onNavigate={onNavigate} />
           {selected && <Meanings words={splitWords(selected.zh)} at={selection!.at} onClear={clear} />}
           {mic === 'on' && !partial && <p role="status" className="px-2 pb-1 text-sm text-muted">Listening for Mandarin…</p>}
-          {anchor && (
+          {(editing || anchor) && (
             <p className="flex items-center gap-2 px-2 text-sm text-muted">
-              <span className="min-w-0 flex-1 truncate">Adding {place!.side} “{anchor.en || anchor.zh}”</span>
-              <button type="button" onClick={() => setPlace(null)} className="min-h-11 px-2 font-semibold text-accent">Cancel</button>
+              <span className="min-w-0 flex-1 truncate">
+                {editing ? `Editing “${editing.en || editing.zh}”` : `Adding ${place!.side} “${anchor!.en || anchor!.zh}”`}
+              </span>
+              <button type="button" onClick={() => { setPlace(null); setEditingId(null); }} className="min-h-11 px-2 font-semibold text-accent">Cancel</button>
             </p>
           )}
           <Composer
+            key={editing?.id ?? 'new'}
+            editing={editing}
             chatId={chatId}
             name={name}
             messages={messages}
@@ -118,9 +125,17 @@ export function ChatScreen({ chat, onNavigate }: { chat: Chat; onNavigate: (href
             needsKey={needsKey}
             input={input}
             onPlay={play}
-            onSend={(who, text, runs) => {
+            onSend={(who, text, runs, typed) => {
+              if (editing) {
+                clear(); // its words may have moved
+                const edited = { ...draftMessage(who, text, editing.at, typed), id: editing.id };
+                change(editing.id, () => edited);
+                if (runs.length > 0) void complete(edited, runs);
+                setEditingId(null);
+                return;
+              }
               if (!anchor) follow();
-              add(draftMessage(who, text, anchor && timeBeside(messages, anchor.id, place!.side)), runs);
+              add(draftMessage(who, text, anchor && timeBeside(messages, anchor.id, place!.side), typed), runs);
               setPlace(null);
             }}
           >
@@ -149,8 +164,19 @@ export function ChatScreen({ chat, onNavigate }: { chat: Chat; onNavigate: (href
             change(edited.id, () => edited);
             if (!(edited.zh && edited.en)) void complete(edited);
           }}
+          onRewrite={() => {
+            setEditingId(opened.id);
+            setPlace(null);
+            setOpenId(null);
+            setTimeout(() => { // after the dialog has given the focus back, at the end of what was typed
+              const box = input.current;
+              box?.focus();
+              box?.setSelectionRange(box.value.length, box.value.length);
+            });
+          }}
           onAddBeside={(side) => {
             setPlace({ id: opened.id, side });
+            setEditingId(null);
             setOpenId(null);
             setTimeout(() => input.current?.focus()); // after the dialog has given the focus back
           }}

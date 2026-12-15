@@ -1,7 +1,11 @@
+import type { Picks } from './choices';
+
 export type Speaker = 'me' | 'them';
 
+/** What was typed for a message, when it was not simply the message: pinyin, or words picked. Editing starts from it. */
+export type Typed = { text: string; picks: Picks };
 /** One thing said. A side that is still empty has not been translated yet. */
-export type Message = { id: string; who: Speaker; zh: string; en: string; at: number };
+export type Message = { id: string; who: Speaker; zh: string; en: string; at: number; typed?: Typed };
 /** Who a conversation is with. The note ("my neighbour, loves hiking") also helps the translation. */
 export type Person = { name?: string; about?: string };
 export type Chat = Person & { id: string; updated: number; messages: Message[] };
@@ -34,10 +38,13 @@ export function isMandarin(text: string): boolean {
 }
 
 /** A new message holding only what was typed or heard; the other side is filled in by translation. */
-export function draftMessage(who: Speaker, text: string, at = Date.now()): Message {
+export function draftMessage(who: Speaker, text: string, at = Date.now(), typed?: Typed): Message {
   const zh = isMandarin(text);
-  return { id: crypto.randomUUID(), who, zh: zh ? text : '', en: zh ? '' : text, at };
+  return { id: crypto.randomUUID(), who, zh: zh ? text : '', en: zh ? '' : text, at, ...(typed && { typed }) };
 }
+
+/** What to edit a message from: what was typed for it, or else the side that was typed or heard. */
+export const typedFor = ({ typed, who, zh, en }: Message): Typed => typed ?? { text: (who === 'me' ? en || zh : zh || en), picks: {} };
 
 /** Adds a message in the order things were said: speech can finish transcribing out of order. */
 export function addMessage(chat: Chat, message: Message): Chat {
@@ -51,13 +58,6 @@ export function timeBeside(messages: Message[], id: string, side: 'before' | 'af
   const { at } = messages[i]!;
   const next = messages[side === 'before' ? i - 1 : i + 1];
   return next ? (at + next.at) / 2 : at + (side === 'before' ? -1 : 1);
-}
-
-/** An edited message. Changing one language clears the other, to be translated again; changing both keeps both. */
-export function editMessage(message: Message, zh: string, en: string): Message {
-  const newZh = zh !== message.zh;
-  const newEn = en !== message.en;
-  return { ...message, zh: newEn && !newZh && en ? '' : zh, en: newZh && !newEn && zh ? '' : en };
 }
 
 export function isChat(value: unknown): value is Chat {

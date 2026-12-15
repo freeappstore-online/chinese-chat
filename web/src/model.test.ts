@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { addMessage, draftMessage, editMessage, findPerson, isMandarin, searchChats, timeBeside } from './model';
+import { addMessage, draftMessage, findPerson, isMandarin, searchChats, timeBeside } from './model';
 
 it('keeps Mandarin and drops everything else the microphone hears', () => {
   expect(isMandarin('你好，你叫什么名字？')).toBe(true);
@@ -39,11 +39,4 @@ it('adds a message between two others', () => {
   expect(place(timeBeside(messages, messages[0]!.id, 'after'))).toEqual(['one', 'new', 'three']);
   expect(place(timeBeside(messages, messages[0]!.id, 'before'))).toEqual(['new', 'one', 'three']);
   expect(place(timeBeside(messages, messages[1]!.id, 'after'))).toEqual(['one', 'three', 'new']);
-});
-
-it('translates an edited message again unless both languages were edited', () => {
-  const message = { ...draftMessage('me', 'hello'), zh: '你好' };
-  expect(editMessage(message, '你好', 'goodbye')).toMatchObject({ zh: '', en: 'goodbye' });
-  expect(editMessage(message, '再见', 'hello')).toMatchObject({ zh: '再见', en: '' });
-  expect(editMessage(message, '再见', 'goodbye')).toMatchObject({ zh: '再见', en: 'goodbye' });
 });
